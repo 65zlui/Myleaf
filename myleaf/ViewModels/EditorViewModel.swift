@@ -12,6 +12,35 @@ final class EditorViewModel {
     var document = LaTeXDocument()
     var pdfDocument: PDFDocument?
     private(set) var pdfCacheURL: URL?
+    /// Standalone PDF reader mode (opened directly, independent of the .tex editor).
+    private(set) var readerPDFDocument: PDFDocument?
+    private(set) var readerPDFURL: URL?
+    private var returnsToWelcomeOnClosePDF = false
+
+    var isPDFReaderMode: Bool { readerPDFDocument != nil }
+
+    /// The PDF currently shown in the preview pane: the opened PDF in reader
+    /// mode, otherwise the most recently compiled PDF.
+    var displayedPDFDocument: PDFDocument? {
+        readerPDFDocument ?? pdfDocument
+    }
+
+    /// Context sent to the literature assistant: PDF text while reading a PDF,
+    /// otherwise the current LaTeX source.
+    var assistantDocumentContext: String {
+        if let readerPDFDocument {
+            var text = ""
+            let pageLimit = min(readerPDFDocument.pageCount, 20)
+            for pageIndex in 0..<pageLimit {
+                if let pageText = readerPDFDocument.page(at: pageIndex)?.string {
+                    text += pageText + "\n"
+                }
+                if text.count >= 12_000 { break }
+            }
+            return text
+        }
+        return document.sourceText
+    }
     var isCompiling = false
     var errorMessage: String?
     var compilerStatus: CompilerStatus = .checking
@@ -37,8 +66,20 @@ final class EditorViewModel {
     let exportService = ExportService()
     /// In-app update check against GitHub releases.
     let updateChecker = UpdateChecker()
+    /// Shared settings for AI assistant features.
+    let assistantSettings = AssistantSettings.shared
+    /// Literature assistant panel state (pi CLI + web_search).
+    let literatureAssistant = LiteratureAssistantModel()
+    var showAssistant = false
     /// Find state for the PDF preview pane.
     let pdfSearch = PDFSearchState()
+    /// Hover translation/explanation state for the PDF preview.
+    var hoverPassage: String?
+    var hoverExplanation: HoverExplanation?
+    var isHoverLoading = false
+    var hoverError: String?
+    private var hoverTask: Task<Void, Never>?
+    private var hoverCache: [String: HoverExplanation] = [:]
     /// Incremented to ask the editor to show its find bar.
     var editorFindRequest = 0
     /// Lazy: ToolManager probes installed tool versions. Do not initialize it
@@ -56,6 +97,9 @@ final class EditorViewModel {
     private var activeCompileID: UUID?
 
     var windowTitle: String {
+        if let readerPDFURL {
+            return readerPDFURL.lastPathComponent
+        }
         let name = document.fileURL?.lastPathComponent ?? "Untitled"
         let modified = document.sourceText != savedText ? " - Edited" : ""
         return "\(name)\(modified)"
@@ -231,6 +275,9 @@ final class EditorViewModel {
         activeCompileID = nil
         compileTask?.cancel()
         compileTask = nil
+        readerPDFDocument = nil
+        readerPDFURL = nil
+        returnsToWelcomeOnClosePDF = false
         isCompiling = false
         compilationPhase = ""
         lastBuildLog = nil
@@ -238,6 +285,7 @@ final class EditorViewModel {
         lastCompilationDuration = nil
         showBuildLog = false
         pdfSearch.reset()
+        clearHoverExplanation()
     }
 
     func newFromTemplate() {
@@ -256,8 +304,46 @@ final class EditorViewModel {
         showWelcome = false
     }
 
+    // MARK: - Standalone PDF Reader
+
+    func openPDFDocument() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType.pdf]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        loadPDF(url: url)
+    }
+
+    func loadPDF(url: URL) {
+        guard let pdf = PDFDocument(url: url) else {
+            errorMessage = "Failed to open PDF: \(url.lastPathComponent)"
+            return
+        }
+        let wasWelcome = showWelcome
+        prepareForDocumentChange()
+        readerPDFDocument = pdf
+        readerPDFURL = url
+        returnsToWelcomeOnClosePDF = wasWelcome
+        showWelcome = false
+        errorMessage = nil
+    }
+
+    func closePDFReader() {
+        guard isPDFReaderMode else { return }
+        readerPDFDocument = nil
+        readerPDFURL = nil
+        pdfSearch.reset()
+        clearHoverExplanation()
+        if returnsToWelcomeOnClosePDF {
+            showWelcome = true
+        }
+        returnsToWelcomeOnClosePDF = false
+    }
+
     func saveDocument() {
-        guard !showWelcome else { return }
+        guard !showWelcome, !isPDFReaderMode else { return }
         if let url = document.fileURL {
             writeToFile(url: url)
         } else {
@@ -266,7 +352,7 @@ final class EditorViewModel {
     }
 
     func saveDocumentAs() {
-        guard !showWelcome else { return }
+        guard !showWelcome, !isPDFReaderMode else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "tex")].compactMap { $0 }
         panel.nameFieldStringValue = document.fileURL?.lastPathComponent ?? "document.tex"
@@ -338,6 +424,7 @@ final class EditorViewModel {
     // MARK: - Export
 
     func exportPDF() {
+        guard !isPDFReaderMode else { return }
         do {
             try exportService.exportPDF(pdfDocument: pdfDocument, suggestedName: suggestedFileName)
         } catch {
@@ -346,6 +433,7 @@ final class EditorViewModel {
     }
 
     func exportWord() {
+        guard !isPDFReaderMode else { return }
         if !exportService.isPandocInstalled {
             errorMessage = ExportError.pandocNotFound.errorDescription
             return
@@ -387,20 +475,20 @@ final class EditorViewModel {
 
     /// Shows the NSTextView find bar in the editor.
     func findInEditor() {
-        guard !showWelcome else { return }
+        guard !showWelcome, !isPDFReaderMode else { return }
         editorFindRequest &+= 1
     }
 
     /// Shows the PDF find bar over the preview.
     func findInPDF() {
-        guard pdfDocument != nil else { return }
-        pdfSearch.present(for: pdfDocument)
+        guard let pdf = displayedPDFDocument else { return }
+        pdfSearch.present(for: pdf)
     }
 
     // MARK: - Compilation
 
     func compile() {
-        guard !isCompiling, !showWelcome else { return }
+        guard !isCompiling, !showWelcome, !isPDFReaderMode else { return }
 
         let compileID = UUID()
         activeCompileID = compileID
@@ -483,6 +571,7 @@ final class EditorViewModel {
                     pdfBytes: output.pdfByteCount
                 ))
                 if let pdf = PDFDocument(url: output.pdfFileURL) {
+                    self.clearHoverExplanation()
                     self.pdfDocument = pdf
                     self.pdfCacheURL = output.pdfFileURL
                     // PDFPreviewView syncs the search state once the new
@@ -519,6 +608,71 @@ final class EditorViewModel {
 
     func clearCompilationHistory() {
         compilationHistory.removeAll()
+    }
+
+    // MARK: - PDF Hover Explanation
+
+    func requestHoverExplanation(for context: HoverContext) {
+        let settings = assistantSettings
+        guard settings.hoverEnabled, isPDFReaderMode else { return }
+
+        let cacheKey = context.passage + "\u{1F}" + context.surrounding
+        hoverTask?.cancel()
+        hoverPassage = context.passage
+        hoverError = nil
+
+        if let cached = hoverCache[cacheKey] {
+            hoverExplanation = cached
+            isHoverLoading = false
+            return
+        }
+
+        hoverExplanation = nil
+        guard settings.hasAPIKey else {
+            isHoverLoading = false
+            hoverError = AssistantError.missingAPIKey.errorDescription
+            return
+        }
+
+        let backend: DeepSeekAPIBackend
+        do {
+            backend = try settings.makeDeepSeekBackend()
+        } catch {
+            isHoverLoading = false
+            hoverError = error.localizedDescription
+            return
+        }
+
+        isHoverLoading = true
+        let service = HoverLookupService(backend: backend)
+        hoverTask = Task { [weak self] in
+            do {
+                let result = try await service.explain(context)
+                guard !Task.isCancelled, let self else { return }
+                if self.hoverCache.count >= 100 {
+                    self.hoverCache.removeAll(keepingCapacity: true)
+                }
+                self.hoverCache[cacheKey] = result
+                self.hoverExplanation = result
+                self.hoverError = nil
+                self.isHoverLoading = false
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                if case AssistantError.cancelled = error { return }
+                self.hoverExplanation = nil
+                self.hoverError = error.localizedDescription
+                self.isHoverLoading = false
+            }
+        }
+    }
+
+    func clearHoverExplanation() {
+        hoverTask?.cancel()
+        hoverTask = nil
+        hoverPassage = nil
+        hoverExplanation = nil
+        hoverError = nil
+        isHoverLoading = false
     }
 
     private func recordCompilation(_ record: CompilationRecord) {

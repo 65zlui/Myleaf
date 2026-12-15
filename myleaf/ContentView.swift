@@ -6,7 +6,9 @@ struct ContentView: View {
 
     var body: some View {
         Group {
-            if viewModel.showWelcome {
+            if viewModel.isPDFReaderMode {
+                pdfReaderContent
+            } else if viewModel.showWelcome {
                 WelcomeView(
                     onBlankDocument: {
                         viewModel.newDocument()
@@ -19,6 +21,9 @@ struct ContentView: View {
                     },
                     onOpenFile: {
                         viewModel.openDocument()
+                    },
+                    onOpenPDF: {
+                        viewModel.openPDFDocument()
                     }
                 )
             } else {
@@ -45,6 +50,7 @@ struct ContentView: View {
                 toolManager: viewModel.toolManager,
                 historyManager: viewModel.historyManager,
                 viewModel: viewModel,
+                assistantSettings: viewModel.assistantSettings,
                 onAutoSaveToggled: { viewModel.startAutoSaveIfNeeded() },
                 onTectonicInstall: { viewModel.installTectonic() },
                 onPandocInstall: { viewModel.installPandoc() },
@@ -60,6 +66,12 @@ struct ContentView: View {
             BuildLogView(
                 log: viewModel.lastBuildLog ?? "",
                 logFile: viewModel.lastBuildLogFile
+            )
+        }
+        .sheet(isPresented: $viewModel.showAssistant) {
+            LiteratureAssistantView(
+                model: viewModel.literatureAssistant,
+                documentContext: { viewModel.assistantDocumentContext }
             )
         }
     }
@@ -99,31 +111,8 @@ struct ContentView: View {
                 .frame(minWidth: 300)
 
                 // Right: PDF preview
-                ZStack {
-                    if let pdf = viewModel.pdfDocument {
-                        PDFPreviewView(pdfDocument: pdf, searchState: viewModel.pdfSearch)
-                    } else {
-                        placeholderView
-                    }
-
-                    if viewModel.pdfSearch.isPresented {
-                        VStack {
-                            HStack {
-                                Spacer()
-                                PDFSearchBar(state: viewModel.pdfSearch)
-                            }
-                            Spacer()
-                        }
-                        .padding(8)
-                    }
-
-                    if viewModel.isCompiling {
-                        ProgressView(viewModel.compilationPhase.isEmpty ? "Compiling..." : viewModel.compilationPhase)
-                            .padding()
-                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
-                    }
-                }
-                .frame(minWidth: 300)
+                pdfPane
+                    .frame(minWidth: 300)
             }
 
             // Error panel
@@ -136,6 +125,77 @@ struct ContentView: View {
         }
         .navigationTitle(viewModel.windowTitle)
         .frame(minWidth: 800, minHeight: 500)
+    }
+
+    // MARK: - Standalone PDF Reader
+
+    private var pdfReaderContent: some View {
+        VStack(spacing: 0) {
+            pdfPane
+            if let error = viewModel.errorMessage {
+                errorPanel(error)
+            }
+        }
+        .toolbar {
+            readerToolbarContent
+        }
+        .navigationTitle(viewModel.windowTitle)
+        .frame(minWidth: 800, minHeight: 500)
+    }
+
+    private var pdfPane: some View {
+        ZStack {
+            if let pdf = viewModel.displayedPDFDocument {
+                PDFPreviewView(
+                    pdfDocument: pdf,
+                    searchState: viewModel.pdfSearch,
+                    onHover: { context in
+                        if let context {
+                            viewModel.requestHoverExplanation(for: context)
+                        } else {
+                            viewModel.clearHoverExplanation()
+                        }
+                    }
+                )
+            } else {
+                placeholderView
+            }
+
+            if let passage = viewModel.hoverPassage,
+               viewModel.isHoverLoading || viewModel.hoverExplanation != nil || viewModel.hoverError != nil {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        HoverExplanationCard(
+                            passage: passage,
+                            explanation: viewModel.hoverExplanation,
+                            isLoading: viewModel.isHoverLoading,
+                            errorMessage: viewModel.hoverError,
+                            onClose: { viewModel.clearHoverExplanation() }
+                        )
+                    }
+                }
+                .padding(8)
+            }
+
+            if viewModel.pdfSearch.isPresented {
+                VStack {
+                    HStack {
+                        Spacer()
+                        PDFSearchBar(state: viewModel.pdfSearch)
+                    }
+                    Spacer()
+                }
+                .padding(8)
+            }
+
+            if viewModel.isCompiling {
+                ProgressView(viewModel.compilationPhase.isEmpty ? "Compiling..." : viewModel.compilationPhase)
+                    .padding()
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
     }
 
     // MARK: - Subviews
@@ -246,7 +306,7 @@ struct ContentView: View {
             Button(action: { viewModel.findInPDF() }) {
                 Label("Find in PDF", systemImage: "magnifyingglass")
             }
-            .disabled(viewModel.pdfDocument == nil)
+            .disabled(viewModel.displayedPDFDocument == nil)
             .help("Search the PDF preview (\u{21e7}\u{2318}F)")
 
             Button(action: { viewModel.showBuildLogPanel() }) {
@@ -274,7 +334,33 @@ struct ContentView: View {
             }
             .help("Import BibTeX citations")
 
+            Button(action: { viewModel.showAssistant = true }) {
+                Label("Literature Assistant", systemImage: "sparkles")
+            }
+            .help("Search literature and the web with the assistant")
+
             statusIndicator
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var readerToolbarContent: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button(action: { viewModel.closePDFReader() }) {
+                Label("Close PDF", systemImage: "xmark")
+            }
+            .help("Close the PDF and return to the editor")
+
+            Button(action: { viewModel.findInPDF() }) {
+                Label("Find in PDF", systemImage: "magnifyingglass")
+            }
+            .disabled(viewModel.displayedPDFDocument == nil)
+            .help("Search the PDF (\u{21e7}\u{2318}F)")
+
+            Button(action: { viewModel.showAssistant = true }) {
+                Label("Literature Assistant", systemImage: "sparkles")
+            }
+            .help("Search literature and the web with the assistant")
         }
     }
 

@@ -32,6 +32,11 @@ myleaf 是使用 SwiftUI 构建的原生 macOS LaTeX 编辑器，提供开箱即
 - **文件缓存的 PDF**：编译产物缓存到 `~/Library/Caches/myleaf/pdfs`（最多 3 份），PDFKit 按 URL 打开，避免大 PDF 在内存中保留整份 `Data`
 - **PDF 内查找**：⌘⇧F（或工具栏放大镜）在预览上方打开查找条；全部匹配高亮，回车/上下箭头循环跳转，支持区分大小写
 
+### 📖 PDF 阅读与 AI 助手
+- **独立 PDF 阅读**：欢迎页 **Open PDF** 或菜单 File → Open PDF…（⌘⇧O）可直接打开任意 PDF，无需 `.tex` 文件；关闭阅读后回到编辑器或欢迎页
+- **悬停翻译与作用说明**：在 PDF 阅读模式下悬停句子 350ms，显示简体中文翻译及该句在上下文中的作用；使用你在设置 → Assistant 中自行填写的 DeepSeek API Key（存入 macOS Keychain），仅阅读模式触发，编辑预览时不触发
+- **文献助手**：工具栏按钮打开面板，提供三个预设查询和自由输入；通过本机 `pi` CLI 并仅启用 `web_search` 工具检索文献/网页，复用 pi 自己的登录与模型配置
+
 ### 🔧 LaTeX 编译
 - **多引擎支持**：Tectonic（首选）→ pdflatex 自动降级
 - **项目感知编译**：在文档所在目录编译，`\input`、图片和 `.bib` 引用均可正确解析
@@ -85,9 +90,9 @@ myleaf 是使用 SwiftUI 构建的原生 macOS LaTeX 编辑器，提供开箱即
 
 | # | 方式 | 包 | 效果 |
 |---|------|-----|------|
-| 1 | **完整安装** | `myleaf-0.3.1.pkg`，或从 DMG/ZIP 拖拽 | 安装到 `/Applications/myleaf.app` |
-| 2 | **完整卸载** | `myleaf-uninstaller-0.3.1.pkg`（DMG：`Uninstall myleaf.pkg`） | 删除应用**以及全部用户数据** |
-| 3 | **卸载但保留数据** | `myleaf-uninstaller-keepdata-0.3.1.pkg`（DMG：`Uninstall myleaf (keep data).pkg`） | 只删除应用；设置、历史、工具、日志保留，供下次安装恢复 |
+| 1 | **完整安装** | `myleaf-0.3.2.pkg`，或从 DMG/ZIP 拖拽 | 安装到 `/Applications/myleaf.app` |
+| 2 | **完整卸载** | `myleaf-uninstaller-0.3.2.pkg`（DMG：`Uninstall myleaf.pkg`） | 删除应用**以及全部用户数据** |
+| 3 | **卸载但保留数据** | `myleaf-uninstaller-keepdata-0.3.2.pkg`（DMG：`Uninstall myleaf (keep data).pkg`） | 只删除应用；设置、历史、工具、日志保留，供下次安装恢复 |
 
 > **升级安装**：`.pkg` 安装前会退出 myleaf，并删除 `/Applications` 与 `~/Applications` 下旧的 `myleaf*.app`，再写入新版本，避免不同版本并存。设置 → General → Installation 会列出机器上仍注册的副本（包括 Xcode 构建产物），发现多份时给出警告。
 
@@ -173,11 +178,11 @@ open myleaf.xcodeproj
 
 构建通用二进制（`arm64` + `x86_64`），使用 Hardened Runtime 进行 ad-hoc 签名，并生成：
 
-- `dist/myleaf-0.3.1.pkg` —— 安装包（安装到 `/Applications`）
-- `dist/myleaf-uninstaller-0.3.1.pkg` —— 完整卸载（应用 + 数据）
-- `dist/myleaf-uninstaller-keepdata-0.3.1.pkg` —— 只卸载应用，保留用户数据
-- `dist/myleaf-0.3.1.dmg` —— 拖拽安装镜像（内含两个卸载包）
-- `dist/myleaf-0.3.1.zip`
+- `dist/myleaf-0.3.2.pkg` —— 安装包（安装到 `/Applications`）
+- `dist/myleaf-uninstaller-0.3.2.pkg` —— 完整卸载（应用 + 数据）
+- `dist/myleaf-uninstaller-keepdata-0.3.2.pkg` —— 只卸载应用，保留用户数据
+- `dist/myleaf-0.3.2.dmg` —— 拖拽安装镜像（内含两个卸载包）
+- `dist/myleaf-0.3.2.zip`
 - `dist/SHA256SUMS.txt`
 
 发布也已自动化：推送 `v*` tag 后，`.github/workflows/release.yml` 会在 macOS runner 上构建并上传同一组产物，无需本地登录 GitHub。
