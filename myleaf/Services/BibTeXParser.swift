@@ -56,15 +56,24 @@ final class BibTeXParser {
 
             // Scan entry type (e.g. "article")
             guard let type = scanWord(&scanner)?.lowercased() else {
-                throw BibTeXError.invalidFormat("expected entry type after '@'")
+                // A stray '@' (e.g. in free text) is not a fatal parse error.
+                continue
             }
 
             // Skip whitespace
             scanWhitespace(&scanner)
 
-            // Expect '{'
-            guard let openBrace = scanner.scanCharacter(), openBrace == "{" else {
-                throw BibTeXError.invalidFormat("expected '{' after entry type")
+            // Expect '{' or '('
+            guard let openDelimiter = scanner.scanCharacter(),
+                  openDelimiter == "{" || openDelimiter == "(" else {
+                continue
+            }
+            let closeDelimiter: Character = openDelimiter == "{" ? "}" : ")"
+
+            // @string, @preamble and @comment have no citation key.
+            if type == "string" || type == "preamble" || type == "comment" {
+                skipDelimited(&scanner, open: openDelimiter, close: closeDelimiter)
+                continue
             }
 
             // Skip whitespace
@@ -80,16 +89,16 @@ final class BibTeXParser {
 
             // Expect ','
             guard let comma = scanner.scanCharacter(), comma == "," else {
-                // Might be closing brace immediately (entry with no fields)
-                if scanner.scanCharacter() == "}" {
+                // Might be closing delimiter immediately (entry with no fields)
+                if scanner.scanCharacter() == closeDelimiter {
                     entries.append(BibTeXEntry(id: key, type: type, fields: [:]))
                     continue
                 }
                 throw BibTeXError.invalidFormat("expected ',' after citation key")
             }
 
-            // Scan fields until closing brace
-            let fields = try scanFields(&scanner)
+            // Scan fields until closing delimiter
+            let fields = try scanFields(&scanner, closeDelimiter: closeDelimiter)
 
             entries.append(BibTeXEntry(id: key, type: type, fields: fields))
         }
@@ -97,7 +106,22 @@ final class BibTeXParser {
         return entries
     }
 
-    private static func scanFields(_ scanner: inout Scanner) throws -> [String: String] {
+    /// Skips a balanced delimited block, honouring backslash escapes.
+    private static func skipDelimited(_ scanner: inout Scanner, open: Character, close: Character) {
+        var depth = 1
+        while let ch = scanner.scanCharacter() {
+            if ch == "\\" {
+                _ = scanner.scanCharacter()
+            } else if ch == open {
+                depth += 1
+            } else if ch == close {
+                depth -= 1
+                if depth == 0 { return }
+            }
+        }
+    }
+
+    private static func scanFields(_ scanner: inout Scanner, closeDelimiter: Character) throws -> [String: String] {
         var fields: [String: String] = [:]
         var braceDepth = 0
 
@@ -106,8 +130,8 @@ final class BibTeXParser {
 
             if scanner.isAtEnd { break }
 
-            // Check for closing brace
-            if let ch = scanner.peek(), ch == "}" {
+            // Check for closing delimiter
+            if let ch = scanner.peek(), ch == closeDelimiter {
                 _ = scanner.scanCharacter()
                 return fields
             }
@@ -182,10 +206,25 @@ final class BibTeXParser {
         // Consume opening quote
         _ = scanner.scanCharacter()
         var value = ""
+        var braceDepth = 0
+        var escaped = false
 
-        while !scanner.isAtEnd {
-            guard let ch = scanner.scanCharacter() else { break }
-            if ch == "\"" {
+        while let ch = scanner.scanCharacter() {
+            if escaped {
+                value.append(ch)
+                escaped = false
+                continue
+            }
+            if ch == "\\" {
+                value.append(ch)
+                escaped = true
+                continue
+            }
+            if ch == "{" {
+                braceDepth += 1
+            } else if ch == "}" {
+                braceDepth = max(0, braceDepth - 1)
+            } else if ch == "\"", braceDepth == 0 {
                 return value.trimmingCharacters(in: .whitespacesAndNewlines)
             }
             value.append(ch)

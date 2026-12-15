@@ -41,6 +41,9 @@ final class ToolManager {
     var workingTool: ManagedTool?
     var progress: Double = 0
     var statusMessage = ""
+    /// Disk usage computed off the main thread by `refreshAll()`.
+    private(set) var cachedTectonicCacheSize: Int64 = 0
+    private(set) var cachedTotalDiskUsage: Int64 = 0
 
     private let fm = FileManager.default
     private var refreshGeneration = 0
@@ -76,10 +79,17 @@ final class ToolManager {
                 collected[tool] = Self.checkState(tool, in: binDir)
             }
             let states = collected
+            let cacheSize = Self.computeTectonicCacheSize()
+            let binarySize = states.values.reduce(Int64(0)) { total, state in
+                if case .installed(_, let size, _) = state { return total + size }
+                return total
+            }
 
             await MainActor.run {
                 guard self.refreshGeneration == generation else { return }
                 self.toolStates = states
+                self.cachedTectonicCacheSize = cacheSize
+                self.cachedTotalDiskUsage = binarySize + cacheSize
                 LaunchMetrics.mark("tools.ready")
             }
         }
@@ -116,8 +126,9 @@ final class ToolManager {
 
         do {
             try process.run()
-            process.waitUntilExit()
+            // Drain the pipe before waiting so a chatty tool cannot fill it and deadlock.
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
             if let output = String(data: data, encoding: .utf8)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) {
                 return output.components(separatedBy: .newlines).first
@@ -183,6 +194,11 @@ final class ToolManager {
     }
 
     func tectonicCacheSize() -> Int64 {
+        Self.computeTectonicCacheSize()
+    }
+
+    nonisolated private static func computeTectonicCacheSize() -> Int64 {
+        let fm = FileManager.default
         var total: Int64 = 0
         let cacheDirs = [
             fm.urls(for: .cachesDirectory, in: .userDomainMask).first?
