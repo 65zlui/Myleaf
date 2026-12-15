@@ -13,6 +13,17 @@ extension FocusedValues {
     }
 }
 
+struct FocusedWorkspaceKey: FocusedValueKey {
+    typealias Value = WorkspaceModel
+}
+
+extension FocusedValues {
+    var workspace: WorkspaceModel? {
+        get { self[FocusedWorkspaceKey.self] }
+        set { self[FocusedWorkspaceKey.self] = newValue }
+    }
+}
+
 // MARK: - App Delegate
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -81,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct myleafApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @FocusedValue(\.editorViewModel) var viewModel
+    @FocusedValue(\.workspace) var workspace
 
     init() {
         LaunchMetrics.mark("app.init")
@@ -92,9 +104,15 @@ struct myleafApp: App {
         WindowGroup {
             ContentView()
         }
+        .windowToolbarStyle(.unifiedCompact)
         .commands {
             // File menu
             CommandGroup(replacing: .newItem) {
+                Button("New Tab") {
+                    workspace?.newTab()
+                }
+                .keyboardShortcut("t", modifiers: .command)
+
                 Button("New Document") {
                     viewModel?.newDocument()
                 }
@@ -116,6 +134,20 @@ struct myleafApp: App {
                     viewModel?.openPDFDocument()
                 }
                 .keyboardShortcut("o", modifiers: [.command, .shift])
+
+                Divider()
+
+                Button("Close Tab") {
+                    workspace?.closeActiveTab()
+                }
+                .keyboardShortcut("w", modifiers: .command)
+                .disabled(workspace == nil)
+
+                Button("Reopen Closed Tab") {
+                    workspace?.reopenClosedTab()
+                }
+                .keyboardShortcut("t", modifiers: [.command, .shift])
+                .disabled(workspace?.closedTabs.isEmpty ?? true)
 
                 Divider()
 
@@ -161,6 +193,37 @@ struct myleafApp: App {
                 }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
                 .disabled(viewModel?.displayedPDFDocument == nil)
+            }
+
+            // Tabs menu
+            CommandMenu("Tabs") {
+                Button("Next Tab") {
+                    workspace?.nextTab()
+                }
+                .keyboardShortcut(.init("\t"), modifiers: .control)
+                .disabled(workspace == nil)
+
+                Button("Previous Tab") {
+                    workspace?.previousTab()
+                }
+                .keyboardShortcut(.init("\t"), modifiers: [.control, .shift])
+                .disabled(workspace == nil)
+
+                Divider()
+
+                ForEach(1...8, id: \.self) { index in
+                    Button("Tab \(index)") {
+                        workspace?.selectTab(at: index - 1)
+                    }
+                    .keyboardShortcut(KeyEquivalent(Character(String(index))), modifiers: .command)
+                    .disabled(workspace == nil)
+                }
+
+                Button("Last Tab") {
+                    workspace?.selectLastTab()
+                }
+                .keyboardShortcut("9", modifiers: .command)
+                .disabled(workspace == nil)
             }
 
             // Build menu

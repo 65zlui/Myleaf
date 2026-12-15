@@ -38,6 +38,9 @@ struct AssistantSettingsView: View {
         }
         .formStyle(.grouped)
         .padding(8)
+        .task {
+            settings.loadAPIKeyIfNeeded()
+        }
         .task(id: settings.piPath) {
             let configured = settings.piPath
             let path = await Task.detached(priority: .utility) {
