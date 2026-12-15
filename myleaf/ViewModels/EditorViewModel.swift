@@ -7,8 +7,9 @@ private let compileLogger = Logger(subsystem: "com.65zlui.myleaf", category: "bu
 
 @Observable
 @MainActor
-final class EditorViewModel {
+final class EditorViewModel: Identifiable {
 
+    let id = UUID()
     var document = LaTeXDocument()
     var pdfDocument: PDFDocument?
     private(set) var pdfCacheURL: URL?
@@ -87,6 +88,7 @@ final class EditorViewModel {
     var toolManager: ToolManager { ToolManager.shared }
     let historyManager = ProjectHistoryManager.shared
     private let compiler: any LaTeXCompiling
+    private let restoreLastProjectOnStart: Bool
     private var savedText: String = ""
     private var autoSaveTask: Task<Void, Never>?
     private var compileTask: Task<Void, Never>?
@@ -111,8 +113,9 @@ final class EditorViewModel {
 
     private var hasStarted = false
 
-    init(compiler: any LaTeXCompiling = LaTeXCompiler()) {
+    init(compiler: any LaTeXCompiling = LaTeXCompiler(), restoreLastProject: Bool = true) {
         self.compiler = compiler
+        self.restoreLastProjectOnStart = restoreLastProject
         LaunchMetrics.mark("viewModel.init.begin")
         savedText = document.sourceText
         // Side effects (engine detection, history restore, cache pruning) are
@@ -138,7 +141,7 @@ final class EditorViewModel {
             await self?.detectCompiler()
         }
 
-        if historyManager.hasHistory, let lastURL = historyManager.lastProject {
+        if restoreLastProjectOnStart, historyManager.hasHistory, let lastURL = historyManager.lastProject {
             loadFile(url: lastURL)
         }
 
@@ -147,6 +150,44 @@ final class EditorViewModel {
 
     deinit {
         print("[Deinit] EditorViewModel")
+    }
+
+    /// Stops background work when the tab is closed.
+    func shutdown() {
+        autoSaveTask?.cancel()
+        autoSaveTask = nil
+        compileTask?.cancel()
+        compileTask = nil
+        hoverTask?.cancel()
+        hoverTask = nil
+        literatureAssistant.cancel()
+    }
+
+    func makeSnapshot() -> TabSnapshot {
+        TabSnapshot(
+            sourceText: document.sourceText,
+            savedText: savedText,
+            fileURL: document.fileURL,
+            showWelcome: showWelcome,
+            pdfURL: readerPDFURL
+        )
+    }
+
+    func restore(from snapshot: TabSnapshot) {
+        if let pdfURL = snapshot.pdfURL, let pdf = PDFDocument(url: pdfURL) {
+            prepareForDocumentChange()
+            readerPDFDocument = pdf
+            readerPDFURL = pdfURL
+            showWelcome = false
+            errorMessage = nil
+            return
+        }
+        prepareForDocumentChange()
+        document = LaTeXDocument(sourceText: snapshot.sourceText, fileURL: snapshot.fileURL)
+        savedText = snapshot.savedText
+        showWelcome = snapshot.showWelcome
+        clearPDFPreview()
+        errorMessage = nil
     }
 
     // MARK: - Compiler Detection
@@ -628,6 +669,7 @@ final class EditorViewModel {
         }
 
         hoverExplanation = nil
+        settings.loadAPIKeyIfNeeded()
         guard settings.hasAPIKey else {
             isHoverLoading = false
             hoverError = AssistantError.missingAPIKey.errorDescription

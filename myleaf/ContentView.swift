@@ -2,7 +2,29 @@ import SwiftUI
 import PDFKit
 
 struct ContentView: View {
-    @State var viewModel = EditorViewModel()
+    @State private var workspace = WorkspaceModel()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DocumentTabBar(workspace: workspace)
+            Divider()
+            TabContentView(viewModel: workspace.activeTab)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(minWidth: 800, minHeight: 500)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // Scene-level values so File > Settings and File > New Tab work even
+        // when the welcome screen has no focused view.
+        .focusedSceneValue(\.editorViewModel, workspace.activeTab)
+        .focusedSceneValue(\.workspace, workspace)
+        .onAppear {
+            LaunchMetrics.mark("firstWindow")
+        }
+    }
+}
+
+struct TabContentView: View {
+    @Bindable var viewModel: EditorViewModel
 
     var body: some View {
         Group {
@@ -30,13 +52,14 @@ struct ContentView: View {
                 editorContent
             }
         }
-        // Scene-level value so File > Settings (⌘,) works even when the
-        // welcome screen has no focused view and @FocusedValue would be nil.
-        .focusedSceneValue(\.editorViewModel, viewModel)
-        .onAppear {
-            LaunchMetrics.mark("firstWindow")
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Keep the window toolbar and navigation title mounted for every tab
+        // state so the titlebar height never changes when switching tabs.
+        .toolbar {
+            toolbarContent
         }
-        .task {
+        .navigationTitle(viewModel.windowTitle)
+        .task(id: viewModel.id) {
             viewModel.start()
         }
         .sheet(isPresented: $viewModel.showTemplatePicker) {
@@ -120,11 +143,6 @@ struct ContentView: View {
                 errorPanel(error)
             }
         }
-        .toolbar {
-            toolbarContent
-        }
-        .navigationTitle(viewModel.windowTitle)
-        .frame(minWidth: 800, minHeight: 500)
     }
 
     // MARK: - Standalone PDF Reader
@@ -136,11 +154,6 @@ struct ContentView: View {
                 errorPanel(error)
             }
         }
-        .toolbar {
-            readerToolbarContent
-        }
-        .navigationTitle(viewModel.windowTitle)
-        .frame(minWidth: 800, minHeight: 500)
     }
 
     private var pdfPane: some View {
@@ -297,10 +310,17 @@ struct ContentView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
+            if viewModel.isPDFReaderMode {
+                Button(action: { viewModel.closePDFReader() }) {
+                    Label("Close PDF", systemImage: "xmark")
+                }
+                .help("Close the PDF and return to the editor")
+            }
+
             Button(action: { viewModel.compile() }) {
                 Label("Compile", systemImage: "hammer.fill")
             }
-            .disabled(viewModel.isCompiling || viewModel.compilerStatus == .notFound)
+            .disabled(viewModel.isCompiling || viewModel.compilerStatus == .notFound || viewModel.showWelcome || viewModel.isPDFReaderMode)
             .help("Compile LaTeX (\u{2318}B)")
 
             Button(action: { viewModel.findInPDF() }) {
@@ -319,19 +339,22 @@ struct ContentView: View {
                 Button(action: { viewModel.exportPDF() }) {
                     Label("Export PDF...", systemImage: "doc.fill")
                 }
-                .disabled(viewModel.pdfDocument == nil)
+                .disabled(viewModel.pdfDocument == nil || viewModel.isPDFReaderMode)
 
                 Button(action: { viewModel.exportWord() }) {
                     Label("Export Word...", systemImage: "doc.richtext.fill")
                 }
+                .disabled(viewModel.showWelcome || viewModel.isPDFReaderMode)
             } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
             }
+            .disabled(viewModel.showWelcome || viewModel.isPDFReaderMode)
             .help("Export document")
 
             Button(action: { viewModel.showBibTeXImportSheet() }) {
                 Label("Import BibTeX", systemImage: "book.fill")
             }
+            .disabled(viewModel.showWelcome || viewModel.isPDFReaderMode)
             .help("Import BibTeX citations")
 
             Button(action: { viewModel.showAssistant = true }) {
@@ -340,27 +363,6 @@ struct ContentView: View {
             .help("Search literature and the web with the assistant")
 
             statusIndicator
-        }
-    }
-
-    @ToolbarContentBuilder
-    private var readerToolbarContent: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            Button(action: { viewModel.closePDFReader() }) {
-                Label("Close PDF", systemImage: "xmark")
-            }
-            .help("Close the PDF and return to the editor")
-
-            Button(action: { viewModel.findInPDF() }) {
-                Label("Find in PDF", systemImage: "magnifyingglass")
-            }
-            .disabled(viewModel.displayedPDFDocument == nil)
-            .help("Search the PDF (\u{21e7}\u{2318}F)")
-
-            Button(action: { viewModel.showAssistant = true }) {
-                Label("Literature Assistant", systemImage: "sparkles")
-            }
-            .help("Search literature and the web with the assistant")
         }
     }
 

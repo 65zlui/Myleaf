@@ -65,6 +65,7 @@ struct WelcomeView: View {
             }
         }
         .padding(48)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .frame(minWidth: 840, minHeight: 400)
     }
 

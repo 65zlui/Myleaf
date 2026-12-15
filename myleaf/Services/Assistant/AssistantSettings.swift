@@ -20,8 +20,14 @@ final class AssistantSettings {
     private static let defaultModel = "deepseek-chat"
 
     var apiKey: String {
-        didSet { KeychainStore.set(apiKey, for: Self.apiKeyAccount) }
+        didSet {
+            guard !isLoadingKeychainValue else { return }
+            KeychainStore.set(apiKey, for: Self.apiKeyAccount)
+        }
     }
+
+    private var apiKeyLoaded = false
+    private var isLoadingKeychainValue = false
 
     var baseURL: String {
         didSet { UserDefaults.standard.set(baseURL, forKey: Keys.baseURL) }
@@ -53,8 +59,19 @@ final class AssistantSettings {
         return trimmed.isEmpty ? Self.defaultModel : trimmed
     }
 
+    /// Reads the API key lazily so launching the app or opening a tab never
+    /// triggers a Keychain prompt before the assistant is actually used.
+    func loadAPIKeyIfNeeded() {
+        guard !apiKeyLoaded else { return }
+        apiKeyLoaded = true
+        let stored = KeychainStore.string(for: Self.apiKeyAccount) ?? ""
+        isLoadingKeychainValue = true
+        apiKey = stored
+        isLoadingKeychainValue = false
+    }
+
     private init() {
-        apiKey = KeychainStore.string(for: Self.apiKeyAccount) ?? ""
+        apiKey = ""
         let defaults = UserDefaults.standard
         baseURL = defaults.string(forKey: Keys.baseURL) ?? Self.defaultBaseURL
         model = defaults.string(forKey: Keys.model) ?? Self.defaultModel
@@ -67,6 +84,7 @@ final class AssistantSettings {
     }
 
     func makeDeepSeekBackend() throws -> DeepSeekAPIBackend {
+        loadAPIKeyIfNeeded()
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw AssistantError.missingAPIKey }
         let urlString = effectiveBaseURL
