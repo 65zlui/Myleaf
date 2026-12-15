@@ -6,6 +6,7 @@ struct WelcomeView: View {
     var onBlankDocument: () -> Void
     var onSelectTemplate: () -> Void
     var onOpenFile: () -> Void
+    var onOpenPDF: () -> Void
 
     var body: some View {
         VStack(spacing: 32) {
@@ -32,7 +33,7 @@ struct WelcomeView: View {
                     .font(.headline)
                     .foregroundStyle(.secondary)
 
-                HStack(spacing: 24) {
+                HStack(spacing: 20) {
                     welcomeCard(
                         icon: "doc.text",
                         title: "Blank Document",
@@ -53,11 +54,18 @@ struct WelcomeView: View {
                         subtitle: "Open an existing .tex file",
                         action: onOpenFile
                     )
+
+                    welcomeCard(
+                        icon: "doc.richtext",
+                        title: "Open PDF",
+                        subtitle: "Read a PDF with hover translation",
+                        action: onOpenPDF
+                    )
                 }
             }
         }
         .padding(48)
-        .frame(minWidth: 700, minHeight: 400)
+        .frame(minWidth: 840, minHeight: 400)
     }
 
     private func welcomeCard(icon: String, title: String, subtitle: String, action: @escaping () -> Void) -> some View {

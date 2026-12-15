@@ -112,19 +112,24 @@ struct myleafApp: App {
                 }
                 .keyboardShortcut("o", modifiers: .command)
 
+                Button("Open PDF...") {
+                    viewModel?.openPDFDocument()
+                }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+
                 Divider()
 
                 Button("Save") {
                     viewModel?.saveDocument()
                 }
                 .keyboardShortcut("s", modifiers: .command)
-                .disabled(viewModel?.showWelcome ?? true)
+                .disabled((viewModel?.showWelcome ?? true) || (viewModel?.isPDFReaderMode ?? false))
 
                 Button("Save As...") {
                     viewModel?.saveDocumentAs()
                 }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
-                .disabled(viewModel?.showWelcome ?? true)
+                .disabled((viewModel?.showWelcome ?? true) || (viewModel?.isPDFReaderMode ?? false))
 
                 Divider()
 
@@ -132,13 +137,13 @@ struct myleafApp: App {
                     viewModel?.exportPDF()
                 }
                 .keyboardShortcut("e", modifiers: .command)
-                .disabled(viewModel?.pdfDocument == nil)
+                .disabled(viewModel?.pdfDocument == nil || (viewModel?.isPDFReaderMode ?? false))
 
                 Button("Export Word...") {
                     viewModel?.exportWord()
                 }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
-                .disabled(viewModel?.showWelcome ?? true)
+                .disabled((viewModel?.showWelcome ?? true) || (viewModel?.isPDFReaderMode ?? false))
             }
 
             // Edit menu: find in the editor or in the PDF preview.
@@ -149,13 +154,13 @@ struct myleafApp: App {
                     viewModel?.findInEditor()
                 }
                 .keyboardShortcut("f", modifiers: .command)
-                .disabled(viewModel?.showWelcome ?? true)
+                .disabled((viewModel?.showWelcome ?? true) || (viewModel?.isPDFReaderMode ?? false))
 
                 Button("Find in PDF...") {
                     viewModel?.findInPDF()
                 }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
-                .disabled(viewModel?.pdfDocument == nil)
+                .disabled(viewModel?.displayedPDFDocument == nil)
             }
 
             // Build menu
@@ -164,13 +169,13 @@ struct myleafApp: App {
                     viewModel?.compile()
                 }
                 .keyboardShortcut("b", modifiers: .command)
-                .disabled(viewModel?.isCompiling == true || (viewModel?.showWelcome ?? true))
+                .disabled(viewModel?.isCompiling == true || (viewModel?.showWelcome ?? true) || (viewModel?.isPDFReaderMode ?? false))
 
                 Button("Show Build Log") {
                     viewModel?.showBuildLogPanel()
                 }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
-                .disabled(viewModel?.lastBuildLog == nil || (viewModel?.showWelcome ?? true))
+                .disabled(viewModel?.lastBuildLog == nil || (viewModel?.showWelcome ?? true) || (viewModel?.isPDFReaderMode ?? false))
             }
 
             // myleaf menu > Settings

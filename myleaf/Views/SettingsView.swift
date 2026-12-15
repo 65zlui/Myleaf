@@ -6,6 +6,7 @@ struct SettingsView: View {
     var toolManager: ToolManager
     var historyManager: ProjectHistoryManager
     var viewModel: EditorViewModel
+    var assistantSettings: AssistantSettings
     var onAutoSaveToggled: () -> Void
     var onTectonicInstall: () -> Void
     var onPandocInstall: () -> Void
@@ -42,6 +43,10 @@ struct SettingsView: View {
                 PerformancePanel(viewModel: viewModel)
                     .tabItem { Label("Performance", systemImage: "chart.xyaxis.line") }
                     .tag(2)
+
+                AssistantSettingsView(settings: assistantSettings)
+                    .tabItem { Label("Assistant", systemImage: "sparkles") }
+                    .tag(3)
             }
             .padding(8)
         }
