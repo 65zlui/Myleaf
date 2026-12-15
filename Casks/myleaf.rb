@@ -1,10 +1,10 @@
 cask "myleaf" do
-  version "0.3.1"
-  sha256 "c5345ba367110576225e9977fede4d0a13abef96843632cfb673996d4e8d6bbb"
+  version "0.3.2"
+  sha256 "dc25b0bc6f1632671e3746feb2638707e398532406e82f5790ba4adb6421c382"
 
-  # Release tags are semver (v0.3.1) while artifacts use MARKETING_VERSION
-  # (0.3.1). Update the tag, version, and sha256 for every release.
-  url "https://github.com/65zlui/Myleaf/releases/download/v0.3.1/myleaf-#{version}.dmg"
+  # Release tags are semver (v0.3.2) while artifacts use MARKETING_VERSION
+  # (0.3.2). Update the tag, version, and sha256 for every release.
+  url "https://github.com/65zlui/Myleaf/releases/download/v0.3.2/myleaf-#{version}.dmg"
   name "myleaf"
   desc "Native macOS LaTeX editor with live PDF preview"
   homepage "https://github.com/65zlui/Myleaf"
