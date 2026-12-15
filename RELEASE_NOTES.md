@@ -1,3 +1,49 @@
+# myleaf 0.3.2
+
+**PDF reading + AI assistance.** Adds a standalone PDF reader, hover
+translation and role explanations powered by a user-configured DeepSeek API
+key, and a Literature Assistant backed by the local pi CLI.
+
+## Highlights
+
+### Standalone PDF reader
+- Open any PDF directly from the Welcome screen or **File → Open PDF…**
+  (⌘⇧O). Closing the reader returns to the editor, or to the Welcome screen
+  when it was opened from there.
+- Reading mode shows the PDF full-width with Find and Literature Assistant in
+  the toolbar; the LaTeX editor is hidden while reading.
+
+### Hover translation & role explanation
+- In PDF reading mode, hover over a sentence for 350 ms to see a Simplified
+  Chinese translation and an explanation of its role in the surrounding text.
+- Hover lookups only run in standalone PDF reading mode, never while editing a
+  LaTeX preview. Results are cached per passage.
+- Configure your own DeepSeek API key, base URL, and model in
+  **Settings → Assistant**. The key is stored in the macOS Keychain; no
+  request is made until you add one.
+
+### Literature Assistant
+- Toolbar ✨ button opens a panel with three preset queries plus free-form
+  input.
+- Runs the local `pi` CLI in non-interactive mode with only the `web_search`
+  tool enabled (built-in tools and MCP disabled), reusing pi's existing login
+  and model configuration.
+- Supports stopping/cancelling and copying answers; PDF text is used as
+  context while reading a PDF.
+
+### Settings
+- New **Settings → Assistant** tab for the hover toggle, DeepSeek API
+  settings, and the pi executable path (auto-detected when empty).
+
+## Packages
+
+- `myleaf-0.3.2.pkg` — installer (recommended)
+- `myleaf-0.3.2.dmg` — drag-to-Applications image (includes uninstallers)
+- `myleaf-0.3.2.zip`
+- `myleaf-uninstaller-0.3.2.pkg` / `myleaf-uninstaller-keepdata-0.3.2.pkg`
+
+---
+
 # myleaf 0.3.1
 
 **Bug fixes and editor performance.** Fixes BibTeX import edge cases, stale
