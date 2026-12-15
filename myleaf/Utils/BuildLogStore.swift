@@ -14,12 +14,12 @@ enum BuildLogStore {
             .appendingPathComponent("myleaf", isDirectory: true)
     }
 
-    private static let fileStampFormatter: DateFormatter = {
+    private static func fileStamp(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss-SSS"
-        return formatter
-    }()
+        return formatter.string(from: date)
+    }
 
     /// Writes a log and returns its URL. Old logs beyond `maxLogCount` are
     /// pruned automatically.
@@ -28,7 +28,7 @@ enum BuildLogStore {
         let fm = FileManager.default
         do {
             try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-            let name = "build-\(fileStampFormatter.string(from: date)).log"
+            let name = "build-\(fileStamp(date)).log"
             let url = directory.appendingPathComponent(name)
             try contents.write(to: url, atomically: true, encoding: .utf8)
             pruneOldLogs()

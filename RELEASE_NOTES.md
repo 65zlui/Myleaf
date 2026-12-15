@@ -1,3 +1,48 @@
+# myleaf 0.3.1
+
+**Bug fixes and editor performance.** Fixes BibTeX import edge cases, stale
+syntax highlighting, and several concurrency/main-thread issues, and reduces
+editor memory use on large documents.
+
+## Highlights
+
+### Editor
+- Syntax highlighting is debounced (150 ms) while typing instead of re-running
+  on every keystroke, and the editor enables non-contiguous layout to keep
+  glyph-cache memory bounded on large documents.
+- Stale bold formatting no longer remains after a `\command` is edited into
+  plain text or a comment.
+- Comments after an even number of backslashes (`\\%`) are now highlighted
+  correctly.
+
+### BibTeX import
+- `@string`, `@preamble`, and `@comment` blocks and parenthesized entries
+  (`@article(key, ...)`) no longer break parsing.
+- Stray `@` characters are skipped; quoted values support escaped quotes and
+  nested braces.
+
+### Reliability
+- Switching documents cancels the in-flight compile and terminates the running
+  LaTeX process.
+- Disk usage in Settings → Tools is calculated in the background instead of
+  blocking the main thread.
+- Removed thread-unsafe shared `DateFormatter` instances from memory and build
+  logs.
+- Pipelines for `--version` and `which` are drained before waiting, avoiding a
+  potential deadlock with verbose tools.
+- Pandoc installer temp files are cleaned up on failure, and export filenames
+  replace only the final extension.
+- Save As updates the document URL only after the write succeeds.
+
+## Packages
+
+- `myleaf-0.3.1.pkg` — installer (recommended)
+- `myleaf-0.3.1.dmg` — drag-to-Applications image (includes uninstallers)
+- `myleaf-0.3.1.zip`
+- `myleaf-uninstaller-0.3.1.pkg` / `myleaf-uninstaller-keepdata-0.3.1.pkg`
+
+---
+
 # myleaf 0.3.0
 
 **In-app updates.** Settings → General → Updates can now check GitHub for a

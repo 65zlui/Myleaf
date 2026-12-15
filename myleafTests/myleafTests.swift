@@ -344,6 +344,36 @@ struct BibTeXParserTests {
         #expect(entries[0].id == "test5")
     }
 
+    @Test func parseSkipsMetaEntriesAndStrayAt() throws {
+        let bib = """
+        Note @ home
+        @string{acm = "ACM"}
+        @comment{free text}
+        @article{test6,
+            title = {After Meta},
+            year = {2023}
+        }
+        """
+        let entries = try BibTeXParser.parse(bib)
+        #expect(entries.count == 1)
+        #expect(entries[0].id == "test6")
+        #expect(entries[0].title == "After Meta")
+    }
+
+    @Test func parseParenthesizedEntry() throws {
+        let bib = "@article(test7, title = {Paren Entry}, year = 2023)"
+        let entries = try BibTeXParser.parse(bib)
+        #expect(entries.count == 1)
+        #expect(entries[0].id == "test7")
+        #expect(entries[0].title == "Paren Entry")
+    }
+
+    @Test func parseQuotedValueWithEscapedQuotes() throws {
+        let bib = #"@article{test8, title = "A \"quoted\" title"}"#
+        let entries = try BibTeXParser.parse(bib)
+        #expect(entries[0].title == #"A \"quoted\" title"#)
+    }
+
     @Test func parseEmptyInput() throws {
         let result = Result { try BibTeXParser.parse("") }
         switch result {

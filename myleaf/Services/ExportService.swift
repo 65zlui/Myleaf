@@ -51,9 +51,9 @@ final class ExportService {
 
         do {
             try process.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
             if process.terminationStatus == 0 {
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 if let out = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
                    !out.isEmpty,
                    FileManager.default.isExecutableFile(atPath: out) {
@@ -77,7 +77,7 @@ final class ExportService {
 
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
-        panel.nameFieldStringValue = suggestedName.replacingOccurrences(of: ".tex", with: ".pdf")
+        panel.nameFieldStringValue = replacingExtension(of: suggestedName, with: "pdf")
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
@@ -98,7 +98,7 @@ final class ExportService {
 
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.init(filenameExtension: "docx")].compactMap { $0 }
-        panel.nameFieldStringValue = suggestedName.replacingOccurrences(of: ".tex", with: ".docx")
+        panel.nameFieldStringValue = replacingExtension(of: suggestedName, with: "docx")
 
         guard panel.runModal() == .OK, let outputURL = panel.url else { return }
 
@@ -217,6 +217,7 @@ final class ExportService {
         let zipDest = FileManager.default.temporaryDirectory.appendingPathComponent("pandoc-download.zip")
         try? FileManager.default.removeItem(at: zipDest)
         try FileManager.default.moveItem(at: localURL, to: zipDest)
+        defer { try? FileManager.default.removeItem(at: zipDest) }
 
         progress(0.6, "Extracting Pandoc...")
 
@@ -226,12 +227,13 @@ final class ExportService {
         // Unzip to temp, then find the pandoc binary
         let extractDir = FileManager.default.temporaryDirectory.appendingPathComponent("pandoc-extract-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: extractDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: extractDir) }
 
         let unzip = Process()
         unzip.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
         unzip.arguments = ["-o", zipDest.path, "-d", extractDir.path]
-        unzip.standardOutput = Pipe()
-        unzip.standardError = Pipe()
+        unzip.standardOutput = FileHandle.nullDevice
+        unzip.standardError = FileHandle.nullDevice
         try unzip.run()
         unzip.waitUntilExit()
 
@@ -252,11 +254,11 @@ final class ExportService {
         try FileManager.default.copyItem(at: pandocBin, to: destBin)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: destBin.path)
 
-        // Cleanup
-        try? FileManager.default.removeItem(at: zipDest)
-        try? FileManager.default.removeItem(at: extractDir)
-
         progress(1.0, "Pandoc installed successfully!")
+    }
+
+    private func replacingExtension(of name: String, with ext: String) -> String {
+        (name as NSString).deletingPathExtension + "." + ext
     }
 
     private func findFile(named name: String, in dir: URL) -> URL? {

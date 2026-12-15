@@ -48,6 +48,7 @@ final class EditorViewModel {
     private let compiler: any LaTeXCompiling
     private var savedText: String = ""
     private var autoSaveTask: Task<Void, Never>?
+    private var compileTask: Task<Void, Never>?
 
     /// Identifies the compile that is still allowed to update the UI. Replaced
     /// when a compile starts and cleared when the document changes, so a slow
@@ -228,6 +229,8 @@ final class EditorViewModel {
     /// Performance panel shows timing history across documents.
     private func prepareForDocumentChange() {
         activeCompileID = nil
+        compileTask?.cancel()
+        compileTask = nil
         isCompiling = false
         compilationPhase = ""
         lastBuildLog = nil
@@ -270,17 +273,21 @@ final class EditorViewModel {
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
-        document.fileURL = url
-        writeToFile(url: url)
+        if writeToFile(url: url) {
+            document.fileURL = url
+        }
     }
 
-    private func writeToFile(url: URL) {
+    @discardableResult
+    private func writeToFile(url: URL) -> Bool {
         do {
             try document.sourceText.write(to: url, atomically: true, encoding: .utf8)
             savedText = document.sourceText
             historyManager.recordProject(url)
+            return true
         } catch {
             errorMessage = "Failed to save file: \(error.localizedDescription)"
+            return false
         }
     }
 
@@ -407,7 +414,7 @@ final class EditorViewModel {
         let documentURL = document.fileURL
         compileLogger.info("Compile requested for \(documentURL?.lastPathComponent ?? "untitled", privacy: .public)")
 
-        Task { [weak self] in
+        compileTask = Task { [weak self] in
             guard let self else { return }
             defer {
                 // A superseded compile must not clear the state of a newer one.
@@ -415,6 +422,7 @@ final class EditorViewModel {
                     self.isCompiling = false
                     self.compilationPhase = ""
                     self.activeCompileID = nil
+                    self.compileTask = nil
                 }
             }
 

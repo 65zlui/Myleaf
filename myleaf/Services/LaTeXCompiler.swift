@@ -253,9 +253,9 @@ final class LaTeXCompiler: LaTeXCompiling {
 
         do {
             try process.run()
-            process.waitUntilExit()
-
+            // Drain the pipe before waiting so verbose output cannot deadlock.
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
             guard let output = String(data: data, encoding: .utf8) else { return nil }
 
             let firstLine = output
@@ -286,9 +286,9 @@ final class LaTeXCompiler: LaTeXCompiling {
 
         do {
             try process.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
             if process.terminationStatus == 0 {
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 if let output = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
                    !output.isEmpty,
                    FileManager.default.isExecutableFile(atPath: output) {
@@ -575,6 +575,41 @@ final class LaTeXCompiler: LaTeXCompiling {
         var launchError: String? = nil
     }
 
+    /// Lets a cancelled Swift task terminate the child process safely across threads.
+    private final class ProcessCancellation: @unchecked Sendable {
+        private let lock = NSLock()
+        private var process: Process?
+        private var cancelled = false
+
+        func attach(_ process: Process) {
+            lock.lock()
+            self.process = process
+            let shouldCancel = cancelled
+            lock.unlock()
+            if shouldCancel, process.isRunning {
+                terminate(process)
+            }
+        }
+
+        func cancel() {
+            lock.lock()
+            cancelled = true
+            let running = process
+            lock.unlock()
+            guard let running, running.isRunning else { return }
+            terminate(running)
+        }
+
+        private func terminate(_ process: Process) {
+            process.terminate()
+            DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+                if process.isRunning {
+                    kill(process.processIdentifier, SIGKILL)
+                }
+            }
+        }
+    }
+
     private func runProcess(
         executable: URL,
         arguments: [String],
@@ -582,56 +617,62 @@ final class LaTeXCompiler: LaTeXCompiling {
         logURL: URL
     ) async -> ProcessRunResult {
         let timeout = compilationTimeout
-        return await withCheckedContinuation { (continuation: CheckedContinuation<ProcessRunResult, Never>) in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let fm = FileManager.default
-                fm.createFile(atPath: logURL.path, contents: nil)
+        let cancellation = ProcessCancellation()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<ProcessRunResult, Never>) in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let fm = FileManager.default
+                    fm.createFile(atPath: logURL.path, contents: nil)
 
-                guard let logHandle = try? FileHandle(forWritingTo: logURL) else {
-                    continuation.resume(returning: ProcessRunResult(launchError: "Failed to open log file"))
-                    return
-                }
-
-                let process = Process()
-                process.executableURL = executable
-                process.arguments = arguments
-                process.currentDirectoryURL = workingDirectory
-                process.standardOutput = logHandle
-                process.standardError = logHandle
-
-                do {
-                    try process.run()
-                } catch {
-                    try? logHandle.close()
-                    continuation.resume(returning: ProcessRunResult(launchError: error.localizedDescription))
-                    return
-                }
-
-                let deadline = Date().addingTimeInterval(timeout)
-                var timedOut = false
-                while process.isRunning {
-                    if Date() > deadline {
-                        timedOut = true
-                        process.terminate()
-                        // Give the engine a moment to exit cleanly, then force kill.
-                        Thread.sleep(forTimeInterval: 1.0)
-                        if process.isRunning {
-                            kill(process.processIdentifier, SIGKILL)
-                        }
-                        break
+                    guard let logHandle = try? FileHandle(forWritingTo: logURL) else {
+                        continuation.resume(returning: ProcessRunResult(launchError: "Failed to open log file"))
+                        return
                     }
-                    Thread.sleep(forTimeInterval: 0.05)
-                }
 
-                process.waitUntilExit()
-                try? logHandle.close()
+                    let process = Process()
+                    process.executableURL = executable
+                    process.arguments = arguments
+                    process.currentDirectoryURL = workingDirectory
+                    process.standardOutput = logHandle
+                    process.standardError = logHandle
 
-                if timedOut {
-                    continuation.resume(returning: ProcessRunResult(timedOut: true))
-                } else {
-                    continuation.resume(returning: ProcessRunResult(exitCode: process.terminationStatus))
+                    do {
+                        try process.run()
+                    } catch {
+                        try? logHandle.close()
+                        continuation.resume(returning: ProcessRunResult(launchError: error.localizedDescription))
+                        return
+                    }
+                    cancellation.attach(process)
+
+                    let deadline = Date().addingTimeInterval(timeout)
+                    var timedOut = false
+                    while process.isRunning {
+                        if Date() > deadline {
+                            timedOut = true
+                            process.terminate()
+                            // Give the engine a moment to exit cleanly, then force kill.
+                            Thread.sleep(forTimeInterval: 1.0)
+                            if process.isRunning {
+                                kill(process.processIdentifier, SIGKILL)
+                            }
+                            break
+                        }
+                        Thread.sleep(forTimeInterval: 0.05)
+                    }
+
+                    process.waitUntilExit()
+                    try? logHandle.close()
+
+                    if timedOut {
+                        continuation.resume(returning: ProcessRunResult(timedOut: true))
+                    } else {
+                        continuation.resume(returning: ProcessRunResult(exitCode: process.terminationStatus))
+                    }
                 }
             }
+        } onCancel: {
+            cancellation.cancel()
         }
     }
 

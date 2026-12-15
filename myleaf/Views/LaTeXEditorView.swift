@@ -36,6 +36,9 @@ struct LaTeXEditorView: NSViewRepresentable {
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
         textView.textContainer?.widthTracksTextView = true
+        // Lay out only the visible portions of large documents instead of the
+        // whole text container up front, keeping glyph cache memory bounded.
+        textView.layoutManager?.allowsNonContiguousLayout = true
         textView.textContainer?.containerSize = NSSize(
             width: scrollView.contentSize.width,
             height: CGFloat.greatestFiniteMagnitude
@@ -91,25 +94,37 @@ struct LaTeXEditorView: NSViewRepresentable {
         weak var textView: LaTeXTextView?
         var lastFindRequest = 0
         private var isUpdatingProgrammatically = false
+        private var highlightTask: Task<Void, Never>?
 
         init(_ parent: LaTeXEditorView) {
             self.parent = parent
         }
 
         deinit {
+            highlightTask?.cancel()
             print("[Deinit] LaTeXEditorView.Coordinator")
         }
 
         func textDidChange(_ notification: Notification) {
             guard !isUpdatingProgrammatically, let textView = textView else { return }
             parent.text = textView.string
-            // Apply highlighting synchronously to prevent a visible frame
-            // of un-highlighted text before the next run-loop tick.
-            applyHighlighting()
+            // Debounce highlighting so typing does not re-highlight the whole
+            // document on every keystroke.
+            scheduleHighlighting()
+        }
+
+        private func scheduleHighlighting() {
+            highlightTask?.cancel()
+            highlightTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                guard !Task.isCancelled, let self else { return }
+                self.applyHighlighting()
+            }
         }
 
         func updateTextWithoutResettingCursor(_ newText: String) {
             guard let textView = textView else { return }
+            highlightTask?.cancel()
             isUpdatingProgrammatically = true
             defer { isUpdatingProgrammatically = false }
 
@@ -178,8 +193,14 @@ struct LaTeXEditorView: NSViewRepresentable {
             //    the majority of ranges and prevents layout thrashing.
             attributed.enumerateAttribute(.font, in: NSRange(location: 0, length: attributed.length), options: []) { value, range, _ in
                 guard let attrFont = value as? NSFont else { return }
+                let currentFont = storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont
                 if !attrFont.isEqual(baseFont) {
-                    storage.addAttribute(.font, value: attrFont, range: range)
+                    if currentFont != attrFont {
+                        storage.addAttribute(.font, value: attrFont, range: range)
+                    }
+                } else if let currentFont, !currentFont.isEqual(baseFont) {
+                    // Clear stale bold left behind when a token stops being a command.
+                    storage.addAttribute(.font, value: baseFont, range: range)
                 }
             }
 

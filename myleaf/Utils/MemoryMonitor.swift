@@ -53,12 +53,12 @@ final class MemoryMonitor {
         return encoder
     }()
 
-    nonisolated private static let dayFormatter: DateFormatter = {
+    nonisolated private static func dayStamp(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd"
-        return formatter
-    }()
+        return formatter.string(from: date)
+    }
 
     private init() {}
 
@@ -181,7 +181,7 @@ final class MemoryMonitor {
     /// Seeds the chart with today's persisted samples after a relaunch.
     nonisolated private static func loadRecentHistory(limit: Int = 120) -> [MemorySample] {
         let url = logDirectory
-            .appendingPathComponent("memory-\(dayFormatter.string(from: Date())).jsonl")
+            .appendingPathComponent("memory-\(dayStamp(Date())).jsonl")
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
 
         let decoder = JSONDecoder()
@@ -219,7 +219,7 @@ final class MemoryMonitor {
 
     private func writeLog(_ sample: MemorySample) {
         let url = Self.logDirectory
-            .appendingPathComponent("memory-\(Self.dayFormatter.string(from: sample.timestamp)).jsonl")
+            .appendingPathComponent("memory-\(Self.dayStamp(sample.timestamp)).jsonl")
         logFileURL = url
 
         guard var line = try? Self.encoder.encode(sample) else { return }

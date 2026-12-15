@@ -79,8 +79,9 @@ struct LaTeXSyntaxHighlighter {
         Rule(regex: makeRegex(#"\]"#), type: .optionalBrace, priority: 4, bold: false),
     ]
 
-    /// A comment starts at an unescaped `%` and runs to the end of the line.
-    private static let commentRegex = makeRegex(#"(?<!\\)%.*"#)
+    /// A comment starts at a `%` preceded by an even number of backslashes
+    /// (so `\\%` starts a comment while `\%` is an escaped percent).
+    private static let commentRegex = makeRegex(#"(?<!\\)(?:\\\\)*(%.*)"#)
 
     private static let mathPatterns: [NSRegularExpression] = [
         makeRegex(#"(?<!\$)\$\$(?!\$)(.+?)(?<!\$)\$\$(?!\$)"#, .dotMatchesLineSeparators), // $$...$$
@@ -107,7 +108,7 @@ struct LaTeXSyntaxHighlighter {
 
         let commentRanges = Self.commentRegex
             .matches(in: source, options: [], range: fullRange)
-            .map(\.range)
+            .map { $0.range(at: 1) }
 
         // Mark all tokens, skipping anything that lives inside a comment.
         var tokens: [(range: NSRange, type: LaTeXTokenType, priority: Int, bold: Bool)] = []

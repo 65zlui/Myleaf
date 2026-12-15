@@ -217,13 +217,13 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Tool binaries")
                         .font(.callout)
-                    let cacheSize = toolManager.tectonicCacheSize()
+                    let cacheSize = toolManager.cachedTectonicCacheSize
                     if cacheSize > 0 {
                         Text("Tectonic package cache: \(cacheSize.formattedFileSize)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    Text("Total: \(toolManager.totalDiskUsage().formattedFileSize)")
+                    Text("Total: \(toolManager.cachedTotalDiskUsage.formattedFileSize)")
                         .font(.callout.bold())
                 }
                 Spacer()
