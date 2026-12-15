@@ -29,6 +29,11 @@ myleaf is a native macOS LaTeX editor built with SwiftUI, offering out-of-the-bo
 - **File-backed PDFs**: Compiled PDFs are cached in `~/Library/Caches/myleaf/pdfs` (max 3 files) and opened by URL, avoiding a full in-memory `Data` copy for large documents
 - **PDF search**: Cmd+Shift+F (or the toolbar magnifier) opens a find bar over the preview; all matches are highlighted, Return/chevrons cycle through them, with a match-case toggle
 
+### Multi-Tab Workspace
+- **In-window tabs**: compact tab bar with `+` button; each tab keeps its own document, PDF reader, search, assistant and compile state; new tabs open the Welcome screen
+- **Tab commands**: New Tab (`⌘T`), Close Tab (`⌘W`), Reopen Closed Tab (`⇧⌘T`, restores unsaved text and PDF reader state), Next/Previous Tab (`⌃Tab` / `⌃⇧Tab`), Select Tab 1–8 (`⌘1`–`⌘8`), Last Tab (`⌘9`)
+- **Compact stable top bar**: unified compact window toolbar and a toolbar that stays mounted across Welcome, editor and PDF reader states
+
 ### PDF Reader & AI Assistant
 - **Standalone PDF reader**: File → Open PDF… (Cmd+Shift+O) or the Welcome screen opens any PDF without a `.tex` file; closing returns to the editor or Welcome screen
 - **Hover translation & role explanation**: In PDF reading mode, hover over a sentence for 350 ms to see a Simplified Chinese translation and its role in the surrounding text. Uses your own DeepSeek API key configured in Settings → Assistant (stored in macOS Keychain); hover lookups only run in PDF reading mode
@@ -87,9 +92,9 @@ Download the latest release from the [Releases](https://github.com/65zlui/myleaf
 
 | # | Mode | Package | Effect |
 |---|------|---------|--------|
-| 1 | **Full install** | `myleaf-0.3.2.pkg`, or drag the app from the DMG/ZIP | Installs `/Applications/myleaf.app` |
-| 2 | **Full uninstall** | `myleaf-uninstaller-0.3.2.pkg` (DMG: `Uninstall myleaf.pkg`) | Removes the app **and** all per-user data |
-| 3 | **Uninstall, keep data** | `myleaf-uninstaller-keepdata-0.3.2.pkg` (DMG: `Uninstall myleaf (keep data).pkg`) | Removes only the app; settings, history, tools, and logs stay for the next install |
+| 1 | **Full install** | `myleaf-0.3.3.pkg`, or drag the app from the DMG/ZIP | Installs `/Applications/myleaf.app` |
+| 2 | **Full uninstall** | `myleaf-uninstaller-0.3.3.pkg` (DMG: `Uninstall myleaf.pkg`) | Removes the app **and** all per-user data |
+| 3 | **Uninstall, keep data** | `myleaf-uninstaller-keepdata-0.3.3.pkg` (DMG: `Uninstall myleaf (keep data).pkg`) | Removes only the app; settings, history, tools, and logs stay for the next install |
 
 > **Upgrades**: the `.pkg` installer quits myleaf and removes older `myleaf*.app` copies from `/Applications` and `~/Applications` before writing the new bundle, so versions never sit side by side. Settings → General → Installation lists any remaining copies (including Xcode build outputs) and warns when more than one is registered.
 
@@ -177,11 +182,11 @@ Select the `myleaf` scheme in Xcode, press Cmd+R to run, or choose Product > Arc
 
 Builds a universal (`arm64` + `x86_64`) binary, ad-hoc signs it with the hardened runtime, and writes:
 
-- `dist/myleaf-0.3.2.pkg` — installer (installs to `/Applications`)
-- `dist/myleaf-uninstaller-0.3.2.pkg` — full uninstall (app + data)
-- `dist/myleaf-uninstaller-keepdata-0.3.2.pkg` — uninstall the app, keep user data
-- `dist/myleaf-0.3.2.dmg` — drag-to-Applications image (includes both uninstallers)
-- `dist/myleaf-0.3.2.zip`
+- `dist/myleaf-0.3.3.pkg` — installer (installs to `/Applications`)
+- `dist/myleaf-uninstaller-0.3.3.pkg` — full uninstall (app + data)
+- `dist/myleaf-uninstaller-keepdata-0.3.3.pkg` — uninstall the app, keep user data
+- `dist/myleaf-0.3.3.dmg` — drag-to-Applications image (includes both uninstallers)
+- `dist/myleaf-0.3.3.zip`
 - `dist/SHA256SUMS.txt`
 
 Releases are also automated: push a `v*` tag and

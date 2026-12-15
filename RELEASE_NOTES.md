@@ -1,3 +1,37 @@
+# myleaf 0.3.3
+
+**Multi-tab workspace.** Adds in-window tabs with browser-style commands and a
+compact, stable top bar.
+
+## Highlights
+
+### Multi-Tab
+- Compact tab bar with a `+` button; each tab owns its own document, PDF
+  reader, search, assistant and compilation state. New tabs open the Welcome
+  screen instead of reopening the last project.
+- **Close Tab** (`⌘W`) switches to the neighboring tab; **Reopen Closed Tab**
+  (`⇧⌘T`) restores the last closed tab's unsaved text, file path and PDF
+  reader state (last 10 closed tabs).
+- **Tabs menu**: Next Tab (`⌃Tab`), Previous Tab (`⌃⇧Tab`), select Tab 1–8
+  (`⌘1`–`⌘8`) and Last Tab (`⌘9`).
+
+### Interface polish
+- Unified compact window toolbar; the toolbar and navigation title stay
+  mounted across Welcome, editor and PDF reader states so the top bar height
+  stays stable when switching tabs.
+- Tab close button (`×`) sits inline after the title, vertically centered.
+- The DeepSeek API key is read from the Keychain lazily, so launching the app
+  or opening a new tab no longer triggers a Keychain prompt.
+
+## Packages
+
+- `myleaf-0.3.3.pkg` — installer (recommended)
+- `myleaf-0.3.3.dmg` — drag-to-Applications image (includes uninstallers)
+- `myleaf-0.3.3.zip`
+- `myleaf-uninstaller-0.3.3.pkg` / `myleaf-uninstaller-keepdata-0.3.3.pkg`
+
+---
+
 # myleaf 0.3.2
 
 **PDF reading + AI assistance.** Adds a standalone PDF reader, hover
