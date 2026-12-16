@@ -63,7 +63,7 @@ struct HoverExplanationCard: View {
             }
         }
         .padding(10)
-        .frame(maxWidth: 340, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
         .overlay(
             RoundedRectangle(cornerRadius: 8)
