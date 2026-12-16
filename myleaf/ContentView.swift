@@ -157,58 +157,70 @@ struct TabContentView: View {
     }
 
     private var pdfPane: some View {
-        ZStack {
-            if let pdf = viewModel.displayedPDFDocument {
-                PDFPreviewView(
-                    pdfDocument: pdf,
-                    searchState: viewModel.pdfSearch,
-                    onHover: { context in
-                        if let context {
-                            viewModel.requestHoverExplanation(for: context)
-                        } else {
-                            viewModel.clearHoverExplanation()
+        GeometryReader { geometry in
+            ZStack {
+                if let pdf = viewModel.displayedPDFDocument {
+                    PDFPreviewView(
+                        pdfDocument: pdf,
+                        searchState: viewModel.pdfSearch,
+                        onHover: { context in
+                            if let context {
+                                viewModel.requestHoverExplanation(for: context)
+                            } else {
+                                viewModel.clearHoverExplanation()
+                            }
+                        }
+                    )
+                } else {
+                    placeholderView
+                }
+
+                if let passage = viewModel.hoverPassage,
+                   viewModel.isHoverLoading || viewModel.hoverExplanation != nil || viewModel.hoverError != nil {
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Spacer()
+                            HoverExplanationCard(
+                                passage: passage,
+                                explanation: viewModel.hoverExplanation,
+                                isLoading: viewModel.isHoverLoading,
+                                errorMessage: viewModel.hoverError,
+                                onClose: { viewModel.clearHoverExplanation() }
+                            )
+                            .frame(width: hoverCardWidth(for: geometry.size))
                         }
                     }
-                )
-            } else {
-                placeholderView
-            }
-
-            if let passage = viewModel.hoverPassage,
-               viewModel.isHoverLoading || viewModel.hoverExplanation != nil || viewModel.hoverError != nil {
-                VStack {
-                    Spacer()
-                    HStack {
-                        Spacer()
-                        HoverExplanationCard(
-                            passage: passage,
-                            explanation: viewModel.hoverExplanation,
-                            isLoading: viewModel.isHoverLoading,
-                            errorMessage: viewModel.hoverError,
-                            onClose: { viewModel.clearHoverExplanation() }
-                        )
-                    }
+                    .padding(8)
                 }
-                .padding(8)
-            }
 
-            if viewModel.pdfSearch.isPresented {
-                VStack {
-                    HStack {
+                if viewModel.pdfSearch.isPresented {
+                    VStack {
+                        HStack {
+                            Spacer()
+                            PDFSearchBar(state: viewModel.pdfSearch)
+                        }
                         Spacer()
-                        PDFSearchBar(state: viewModel.pdfSearch)
                     }
-                    Spacer()
+                    .padding(8)
                 }
-                .padding(8)
-            }
 
-            if viewModel.isCompiling {
-                ProgressView(viewModel.compilationPhase.isEmpty ? "Compiling..." : viewModel.compilationPhase)
-                    .padding()
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                if viewModel.isCompiling {
+                    ProgressView(viewModel.compilationPhase.isEmpty ? "Compiling..." : viewModel.compilationPhase)
+                        .padding()
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                }
             }
+            .frame(width: geometry.size.width, height: geometry.size.height)
         }
+    }
+
+    /// Grows the hover explanation card with the PDF pane, bounded so it
+    /// stays readable and never overflows the pane.
+    private func hoverCardWidth(for size: CGSize) -> CGFloat {
+        let available = max(240, size.width - 24)
+        let preferred = max(340, min(size.width * 0.42, 760))
+        return min(preferred, available)
     }
 
     // MARK: - Subviews

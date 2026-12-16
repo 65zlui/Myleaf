@@ -1,3 +1,26 @@
+# myleaf 0.3.4
+
+**Responsive hover explanation card.** The PDF hover translation card now
+scales with the application window.
+
+## Highlights
+
+### PDF hover card
+- The floating translation/role card is sized from the PDF pane width (42%,
+  clamped to 340–760pt and never wider than the pane), so larger windows get
+  a wider card and narrow windows never overflow.
+- The PDF pane now uses a `GeometryReader`, recalculating the card width live
+  as the window is resized.
+
+## Packages
+
+- `myleaf-0.3.4.pkg` — installer (recommended)
+- `myleaf-0.3.4.dmg` — drag-to-Applications image (includes uninstallers)
+- `myleaf-0.3.4.zip`
+- `myleaf-uninstaller-0.3.4.pkg` / `myleaf-uninstaller-keepdata-0.3.4.pkg`
+
+---
+
 # myleaf 0.3.3
 
 **Multi-tab workspace.** Adds in-window tabs with browser-style commands and a
