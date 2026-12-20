@@ -1,10 +1,10 @@
 import SwiftUI
-import AppKit
 
 /// Modal panel for asking the literature assistant (pi CLI + web_search).
 struct LiteratureAssistantView: View {
     var model: LiteratureAssistantModel
     let documentContext: () -> String
+    var clipboard: any ClipboardServicing = PlatformServices.clipboard
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
 
@@ -82,8 +82,7 @@ struct LiteratureAssistantView: View {
                                     .lineLimit(1)
                                 Spacer()
                                 Button("Copy") {
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(answer, forType: .string)
+                                    clipboard.copy(answer)
                                 }
                                 .controlSize(.small)
                             }
@@ -94,7 +93,7 @@ struct LiteratureAssistantView: View {
                         }
                         .padding(12)
                         .background(
-                            Color(nsColor: .controlBackgroundColor),
+                            Color.myleafControlBackground,
                             in: RoundedRectangle(cornerRadius: 8)
                         )
                     }

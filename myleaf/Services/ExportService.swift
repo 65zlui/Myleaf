@@ -23,10 +23,7 @@ enum ExportError: LocalizedError {
 
 final class ExportService {
 
-    private let appSupportDir: URL = {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        return appSupport.appendingPathComponent("myleaf", isDirectory: true)
-    }()
+    private var appSupportDir: URL { AppPaths.appSupportDirectory }
 
     private var pandocPath: URL? {
         let candidates = [
@@ -47,7 +44,7 @@ final class ExportService {
         process.arguments = ["-l", "-c", "which pandoc"]
         let pipe = Pipe()
         process.standardOutput = pipe
-        process.standardError = Pipe()
+        process.standardError = FileHandle.nullDevice
 
         do {
             try process.run()
@@ -67,40 +64,55 @@ final class ExportService {
 
     var isPandocInstalled: Bool { pandocPath != nil }
 
+    /// Fast, shell-free check safe to call from SwiftUI `body` without blocking
+    /// the main thread on a login shell (`zsh -l`).
+    var hasKnownPandocBinary: Bool {
+        let candidates = [
+            appSupportDir.appendingPathComponent("bin/pandoc").path,
+            "/opt/homebrew/bin/pandoc",
+            "/usr/local/bin/pandoc"
+        ]
+        return candidates.contains { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
     // MARK: - PDF Export
 
-    @MainActor
-    func exportPDF(pdfDocument: PDFDocument?, suggestedName: String) throws {
-        guard let pdf = pdfDocument, let data = pdf.dataRepresentation() else {
+    func exportPDF(sourceFileURL: URL?, pdfDocument: PDFDocument?, to destination: URL) throws {
+        guard sourceFileURL != nil || pdfDocument != nil else {
             throw ExportError.noPDF
         }
 
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.pdf]
-        panel.nameFieldStringValue = replacingExtension(of: suggestedName, with: "pdf")
-
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-
         do {
-            try data.write(to: url)
+            try Self.writePDF(from: sourceFileURL, fallback: pdfDocument, to: destination)
         } catch {
             throw ExportError.saveFailed(error.localizedDescription)
         }
     }
 
+    /// Streams the cached PDF file to the destination without loading the
+    /// whole document into memory; falls back to `dataRepresentation()` only
+    /// when no cached file is available.
+    static func writePDF(from sourceFileURL: URL?, fallback pdfDocument: PDFDocument?, to destination: URL) throws {
+        let fm = FileManager.default
+        if let sourceFileURL, fm.fileExists(atPath: sourceFileURL.path) {
+            if fm.fileExists(atPath: destination.path) {
+                try fm.removeItem(at: destination)
+            }
+            try fm.copyItem(at: sourceFileURL, to: destination)
+            return
+        }
+        guard let data = pdfDocument?.dataRepresentation() else {
+            throw ExportError.noPDF
+        }
+        try data.write(to: destination)
+    }
+
     // MARK: - Word Export
 
-    @MainActor
-    func exportWord(source: String, suggestedName: String) async throws {
+    func exportWord(source: String, to outputURL: URL) async throws {
         guard let pandoc = pandocPath else {
             throw ExportError.pandocNotFound
         }
-
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.init(filenameExtension: "docx")].compactMap { $0 }
-        panel.nameFieldStringValue = replacingExtension(of: suggestedName, with: "docx")
-
-        guard panel.runModal() == .OK, let outputURL = panel.url else { return }
 
         // Write tex to temp
         let tempDir = FileManager.default.temporaryDirectory
@@ -214,7 +226,8 @@ final class ExportService {
             throw ExportError.conversionFailed("Pandoc download failed")
         }
 
-        let zipDest = FileManager.default.temporaryDirectory.appendingPathComponent("pandoc-download.zip")
+        let zipDest = FileManager.default.temporaryDirectory
+            .appendingPathComponent("pandoc-download-\(UUID().uuidString).zip")
         try? FileManager.default.removeItem(at: zipDest)
         try FileManager.default.moveItem(at: localURL, to: zipDest)
         defer { try? FileManager.default.removeItem(at: zipDest) }
@@ -255,10 +268,6 @@ final class ExportService {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: destBin.path)
 
         progress(1.0, "Pandoc installed successfully!")
-    }
-
-    private func replacingExtension(of name: String, with ext: String) -> String {
-        (name as NSString).deletingPathExtension + "." + ext
     }
 
     private func findFile(named name: String, in dir: URL) -> URL? {

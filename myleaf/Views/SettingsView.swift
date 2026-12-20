@@ -1,5 +1,4 @@
 import SwiftUI
-import AppKit
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
@@ -11,6 +10,7 @@ struct SettingsView: View {
     var onTectonicInstall: () -> Void
     var onPandocInstall: () -> Void
     var onUninstallComplete: () -> Void
+    var fileOpener: any FileOpeningServicing = PlatformServices.fileOpener
 
     @State private var confirmUninstall: ManagedTool?
     @State private var errorMessage: String?
@@ -100,7 +100,7 @@ struct SettingsView: View {
                     .padding(.leading, 4)
             }
             .padding(12)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            .background(Color.myleafControlBackground, in: RoundedRectangle(cornerRadius: 8))
         }
     }
 
@@ -208,7 +208,7 @@ struct SettingsView: View {
             }
         }
         .padding(12)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .background(Color.myleafControlBackground, in: RoundedRectangle(cornerRadius: 8))
     }
 
     // MARK: - Disk Usage Section
@@ -234,7 +234,7 @@ struct SettingsView: View {
                 Spacer()
             }
             .padding(12)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            .background(Color.myleafControlBackground, in: RoundedRectangle(cornerRadius: 8))
 
             Text("Tools are stored in ~/Library/Application Support/myleaf/bin/")
                 .font(.caption)
@@ -303,7 +303,7 @@ struct SettingsView: View {
                             Spacer()
 
                             Button("Reveal") {
-                                NSWorkspace.shared.activateFileViewerSelecting([copy.url])
+                                fileOpener.reveal(url: copy.url)
                             }
                             .controlSize(.small)
                         }
@@ -331,7 +331,7 @@ struct SettingsView: View {
                 }
             }
             .padding(12)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            .background(Color.myleafControlBackground, in: RoundedRectangle(cornerRadius: 8))
         }
         .task {
             installedCopies = InstallationChecker.copies()
@@ -367,7 +367,7 @@ struct SettingsView: View {
                 }
             }
             .padding(12)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            .background(Color.myleafControlBackground, in: RoundedRectangle(cornerRadius: 8))
         }
     }
 

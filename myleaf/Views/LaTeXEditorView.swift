@@ -11,6 +11,8 @@ struct LaTeXEditorView: NSViewRepresentable {
     /// instead of the responder chain means ⌘F works even when the editor is
     /// not the current first responder.
     var findRequest: Int = 0
+    /// Bumped whenever the backing document changes so undo history is cleared.
+    var documentVersion: Int = 0
 
     func makeNSView(context: Context) -> NSScrollView {
         // Create scroll view
@@ -60,10 +62,12 @@ struct LaTeXEditorView: NSViewRepresentable {
         context.coordinator.textView = textView
         context.coordinator.parent = self
         context.coordinator.lastFindRequest = findRequest
+        context.coordinator.lastDocumentVersion = documentVersion
+        context.coordinator.observeScrolling(of: scrollView)
 
         // Re-color tokens when the user switches between light and dark mode.
         textView.appearanceDidChange = { [weak coordinator = context.coordinator] in
-            coordinator?.applyHighlighting()
+            coordinator?.handleAppearanceChange()
         }
 
         context.coordinator.applyHighlighting()
@@ -77,6 +81,16 @@ struct LaTeXEditorView: NSViewRepresentable {
         if findRequest != context.coordinator.lastFindRequest {
             context.coordinator.lastFindRequest = findRequest
             context.coordinator.showFindBar()
+        }
+
+        if documentVersion != context.coordinator.lastDocumentVersion {
+            context.coordinator.lastDocumentVersion = documentVersion
+            textView.undoManager?.removeAllActions()
+            if textView.string != text {
+                context.coordinator.updateTextWithoutResettingCursor(text)
+            }
+            textView.undoManager?.removeAllActions()
+            return
         }
 
         guard textView.string != text else { return }
@@ -93,8 +107,14 @@ struct LaTeXEditorView: NSViewRepresentable {
         var parent: LaTeXEditorView
         weak var textView: LaTeXTextView?
         var lastFindRequest = 0
+        var lastDocumentVersion = 0
         private var isUpdatingProgrammatically = false
         private var highlightTask: Task<Void, Never>?
+        private var boundsObserver: NSObjectProtocol?
+        private var lastHighlightRange: NSRange?
+        private var lastHighlightSnippet: String?
+        private var lastHighlightIsDark: Bool?
+        private var lastHighlightFontSize: CGFloat?
 
         init(_ parent: LaTeXEditorView) {
             self.parent = parent
@@ -102,21 +122,46 @@ struct LaTeXEditorView: NSViewRepresentable {
 
         deinit {
             highlightTask?.cancel()
+            if let boundsObserver {
+                NotificationCenter.default.removeObserver(boundsObserver)
+            }
             print("[Deinit] LaTeXEditorView.Coordinator")
+        }
+
+        /// Re-highlight the visible region when the user scrolls.
+        func observeScrolling(of scrollView: NSScrollView) {
+            scrollView.contentView.postsBoundsChangedNotifications = true
+            boundsObserver = NotificationCenter.default.addObserver(
+                forName: NSView.boundsDidChangeNotification,
+                object: scrollView.contentView,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.scheduleHighlighting(delayNanoseconds: 80_000_000)
+                }
+            }
+        }
+
+        private func invalidateHighlightCache() {
+            lastHighlightRange = nil
+            lastHighlightSnippet = nil
+            lastHighlightIsDark = nil
+            lastHighlightFontSize = nil
         }
 
         func textDidChange(_ notification: Notification) {
             guard !isUpdatingProgrammatically, let textView = textView else { return }
+            invalidateHighlightCache()
             parent.text = textView.string
             // Debounce highlighting so typing does not re-highlight the whole
             // document on every keystroke.
-            scheduleHighlighting()
+            scheduleHighlighting(delayNanoseconds: 150_000_000)
         }
 
-        private func scheduleHighlighting() {
+        private func scheduleHighlighting(delayNanoseconds: UInt64 = 150_000_000) {
             highlightTask?.cancel()
             highlightTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 150_000_000)
+                try? await Task.sleep(nanoseconds: delayNanoseconds)
                 guard !Task.isCancelled, let self else { return }
                 self.applyHighlighting()
             }
@@ -132,6 +177,7 @@ struct LaTeXEditorView: NSViewRepresentable {
             let scrollOrigin = textView.enclosingScrollView?.contentView.bounds.origin
 
             textView.string = newText
+            invalidateHighlightCache()
 
             let clampedLocation = min(selectedRange.location, newText.utf16.count)
             let clampedLength = min(selectedRange.length, newText.utf16.count - clampedLocation)
@@ -141,7 +187,9 @@ struct LaTeXEditorView: NSViewRepresentable {
 
             // Restore the scroll position after replacing the whole string.
             if let scrollView = textView.enclosingScrollView, let origin = scrollOrigin {
-                textView.layoutManager?.ensureLayout(for: textView.textContainer!)
+                if let layoutManager = textView.layoutManager, let container = textView.textContainer {
+                    layoutManager.ensureLayout(forBoundingRect: textView.visibleRect, in: container)
+                }
                 scrollView.contentView.scroll(to: origin)
                 scrollView.reflectScrolledClipView(scrollView.contentView)
             }
@@ -158,50 +206,72 @@ struct LaTeXEditorView: NSViewRepresentable {
             textView.performFindPanelAction(item)
         }
 
+        /// Clears stale static foreground colors outside the visible range on
+        /// light/dark switches before re-highlighting the visible snippet.
+        func handleAppearanceChange() {
+            invalidateHighlightCache()
+            if let storage = textView?.textStorage, storage.length > 0 {
+                let fullRange = NSRange(location: 0, length: storage.length)
+                storage.beginEditing()
+                storage.addAttribute(.foregroundColor, value: NSColor.textColor, range: fullRange)
+                storage.endEditing()
+            }
+            applyHighlighting()
+        }
+
         func applyHighlighting() {
             // Never rewrite attributes while an input method (e.g. Pinyin) has
             // marked text: changing the storage and resetting the selection
             // mid-composition drops or duplicates characters. Highlighting
             // resumes on the first keystroke after the text is committed.
             guard let textView = textView, !textView.hasMarkedText() else { return }
-            let source = textView.string
+            guard let storage = textView.textStorage else { return }
+            let text = storage.mutableString
+            guard let targetRange = visibleHighlightRange(in: textView, text: text) else { return }
+
             let isDark = textView.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let baseFont = NSFont.monospacedSystemFont(ofSize: parent.fontSize, weight: .regular)
+            let snippet = text.substring(with: targetRange)
+
+            // Skip regex tokenization and NSAttributedString churn when scrolling
+            // stays inside the exact same unchanged paragraph and theme.
+            if lastHighlightRange == targetRange,
+               lastHighlightSnippet == snippet,
+               lastHighlightIsDark == isDark,
+               lastHighlightFontSize == parent.fontSize {
+                return
+            }
+            lastHighlightRange = targetRange
+            lastHighlightSnippet = snippet
+            lastHighlightIsDark = isDark
+            lastHighlightFontSize = parent.fontSize
+
             let highlighter = LaTeXSyntaxHighlighter(font: baseFont, isDark: isDark)
 
             let selectedRange = textView.selectedRange()
-            let attributed = highlighter.highlightedString(from: source)
-
-            let storage = textView.textStorage!
-            let fullRange = NSRange(location: 0, length: storage.length)
+            let attributed = highlighter.highlightedString(from: snippet)
+            let attributedRange = NSRange(location: 0, length: attributed.length)
 
             storage.beginEditing()
 
-            // 1. Reset foregroundColor only — never touch font globally, which
-            //    would cause NSLayoutManager to recalculate every glyph metric.
-            storage.removeAttribute(.foregroundColor, range: fullRange)
+            // 1. Reset foreground color and the base font only on the visible
+            //    range we are about to recolor.
+            storage.removeAttribute(.foregroundColor, range: targetRange)
+            storage.addAttribute(.font, value: baseFont, range: targetRange)
 
-            // 2. Apply foregroundColor from the highlighted attributed string.
-            attributed.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: attributed.length), options: []) { value, range, _ in
+            // 2. Apply foregroundColor from the highlighted snippet.
+            attributed.enumerateAttribute(.foregroundColor, in: attributedRange, options: []) { value, range, _ in
                 if let color = value {
-                    storage.addAttribute(.foregroundColor, value: color, range: range)
+                    let adjusted = NSRange(location: targetRange.location + range.location, length: range.length)
+                    storage.addAttribute(.foregroundColor, value: color, range: adjusted)
                 }
             }
 
-            // 3. Apply font ONLY where it differs from the base monospaced font
-            //    (i.e. bold for \commands and \begin/\end). This avoids touching
-            //    the majority of ranges and prevents layout thrashing.
-            attributed.enumerateAttribute(.font, in: NSRange(location: 0, length: attributed.length), options: []) { value, range, _ in
-                guard let attrFont = value as? NSFont else { return }
-                let currentFont = storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont
-                if !attrFont.isEqual(baseFont) {
-                    if currentFont != attrFont {
-                        storage.addAttribute(.font, value: attrFont, range: range)
-                    }
-                } else if let currentFont, !currentFont.isEqual(baseFont) {
-                    // Clear stale bold left behind when a token stops being a command.
-                    storage.addAttribute(.font, value: baseFont, range: range)
-                }
+            // 3. Apply bold font where it differs from the base monospaced font.
+            attributed.enumerateAttribute(.font, in: attributedRange, options: []) { value, range, _ in
+                guard let attrFont = value as? NSFont, !attrFont.isEqual(baseFont) else { return }
+                let adjusted = NSRange(location: targetRange.location + range.location, length: range.length)
+                storage.addAttribute(.font, value: attrFont, range: adjusted)
             }
 
             storage.endEditing()
@@ -214,6 +284,39 @@ struct LaTeXEditorView: NSViewRepresentable {
             ]
 
             textView.setSelectedRange(selectedRange)
+        }
+
+        /// Returns the visible glyph range expanded to its paragraph (capped at
+        /// ~12k UTF-16 units) so large documents are never fully highlighted.
+        private func visibleHighlightRange(in textView: NSTextView, text: NSMutableString) -> NSRange? {
+            let textLength = text.length
+            guard textLength > 0 else { return nil }
+            let fullRange = NSRange(location: 0, length: textLength)
+            var target = NSRange(location: 0, length: min(textLength, 2000))
+
+            if let layoutManager = textView.layoutManager, let container = textView.textContainer {
+                let visibleRect = textView.visibleRect
+                if visibleRect.width > 0, visibleRect.height > 0 {
+                    layoutManager.ensureLayout(forBoundingRect: visibleRect, in: container)
+                    let glyphRange = layoutManager.glyphRange(forBoundingRect: visibleRect, in: container)
+                    let charRange = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
+                    let clamped = NSIntersectionRange(charRange, fullRange)
+                    if clamped.length > 0 {
+                        target = NSRange(location: clamped.location, length: max(1, clamped.length))
+                    }
+                }
+            }
+
+            let paragraph = text.paragraphRange(for: target)
+            if paragraph.length <= 12_000 {
+                return NSIntersectionRange(paragraph, fullRange)
+            }
+            let pad = 600
+            let start = max(0, target.location - pad)
+            let end = min(textLength, NSMaxRange(target) + pad)
+            let length = min(end - start, 12_000)
+            let rawRange = NSRange(location: start, length: max(1, length))
+            return NSIntersectionRange(text.rangeOfComposedCharacterSequences(for: rawRange), fullRange)
         }
     }
 }

@@ -87,10 +87,10 @@ struct WelcomeView: View {
                     .multilineTextAlignment(.center)
             }
             .frame(width: 160, height: 140)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+            .background(Color.myleafControlBackground, in: RoundedRectangle(cornerRadius: 12))
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+                    .strokeBorder(Color.myleafSeparator, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)

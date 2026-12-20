@@ -1,10 +1,10 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct BibTeXImportView: View {
     @Environment(\.dismiss) private var dismiss
 
     var onInsertCitation: ([BibTeXEntry]) -> Void
+    var fileDialogService: any FileDialogServicing = PlatformServices.defaultFileDialog()
 
     @State private var entries: [BibTeXEntry] = []
     @State private var selectedEntries: Set<String> = []
@@ -178,12 +178,7 @@ struct BibTeXImportView: View {
     // MARK: - Actions
 
     private func openFile() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "bib")].compactMap { $0 }
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let url = fileDialogService.chooseOpenFile(allowedExtensions: ["bib"]) else { return }
 
         do {
             entries = try BibTeXParser.parseFile(at: url)

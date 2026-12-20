@@ -14,6 +14,31 @@ struct MemorySample: Codable, Sendable, Identifiable {
     var id: Date { timestamp }
 }
 
+/// Aggregated jitter and leak-drift indicators computed over recent samples.
+struct MemoryJitterMetrics: Equatable, Sendable {
+    enum Status: String, Sendable {
+        case stable
+        case jittering
+        case suspectedLeak
+
+        var label: String {
+            switch self {
+            case .stable: return "Stable"
+            case .jittering: return "Jitter"
+            case .suspectedLeak: return "Leak Risk"
+            }
+        }
+    }
+
+    var lastDeltaBytes: Int64 = 0
+    var maxJumpBytes: UInt64 = 0
+    var windowRangeBytes: UInt64 = 0
+    var meanAbsDeltaBytes: UInt64 = 0
+    var spikeCount: Int = 0
+    var driftBytesPerMinute: Double = 0
+    var status: Status = .stable
+}
+
 /// Lightweight process memory monitor.
 ///
 /// Samples `task_info(TASK_VM_INFO)` every few seconds and publishes the
@@ -35,6 +60,15 @@ final class MemoryMonitor {
     private(set) var isRunning = false
     /// Live samples for the Performance panel (30 minutes at 2 s per sample).
     private(set) var history: [MemorySample] = []
+    /// Sliding-window jitter & leak-drift metrics updated on every sample.
+    private(set) var jitterMetrics = MemoryJitterMetrics()
+
+    /// Jump threshold used to flag sudden allocation spikes (8 MB).
+    static let spikeThresholdBytes: UInt64 = 8 * 1_048_576
+    /// Recent sample window for jitter analysis (30 samples ≈ 1 minute at 2 s cadence).
+    static let jitterWindowSize = 30
+    /// Sustained upward drift threshold for flagging potential leaks (6 MB/min).
+    static let leakDriftThresholdBytesPerMinute: Double = 6 * 1_048_576
 
     private let sampleInterval: TimeInterval = 2
     private let logInterval: TimeInterval = 60
@@ -42,6 +76,7 @@ final class MemoryMonitor {
     private let maxHistoryCount = 900
 
     private var timer: DispatchSourceTimer?
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
     private var nextLogDate = Date.distantPast
     private let sampleQueue = DispatchQueue(label: "com.65zlui.myleaf.memory", qos: .utility)
     private let logQueue = DispatchQueue(label: "com.65zlui.myleaf.memory.log", qos: .utility)
@@ -100,14 +135,46 @@ final class MemoryMonitor {
         timer.resume()
         self.timer = timer
 
+        let pressureSource = DispatchSource.makeMemoryPressureSource(
+            eventMask: [.warning, .critical],
+            queue: sampleQueue
+        )
+        pressureSource.setEventHandler { [weak self, weak pressureSource] in
+            guard let pressureSource else { return }
+            let event = pressureSource.data
+            let critical = event.contains(.critical)
+            DispatchQueue.global(qos: .utility).async {
+                BuildLogStore.trim(keeping: critical ? 5 : 10)
+                PDFCache.prune(keeping: critical ? 1 : 2)
+                _ = malloc_zone_pressure_relief(nil, 0)
+            }
+            Task { @MainActor [weak self] in
+                self?.notifyMemoryPressure(critical: critical)
+            }
+        }
+        pressureSource.resume()
+        memoryPressureSource = pressureSource
+
         logger.info("Memory monitor started")
     }
 
     func stop() {
         timer?.cancel()
         timer = nil
+        memoryPressureSource?.setEventHandler { }
+        memoryPressureSource?.cancel()
+        memoryPressureSource = nil
         isRunning = false
         logger.info("Memory monitor stopped")
+    }
+
+    private func notifyMemoryPressure(critical: Bool) {
+        logger.warning("Memory pressure \(critical ? "critical" : "warning", privacy: .public)")
+        NotificationCenter.default.post(
+            name: .myleafMemoryPressure,
+            object: nil,
+            userInfo: ["critical": critical]
+        )
     }
 
     /// Takes a reading immediately (used by the Diagnostics panel and tests).
@@ -134,10 +201,97 @@ final class MemoryMonitor {
             history.removeFirst(history.count - maxHistoryCount)
         }
 
+        let previousStatus = jitterMetrics.status
+        let updatedJitter = Self.computeJitter(
+            from: Array(history.suffix(Self.jitterWindowSize)),
+            spikeThresholdBytes: Self.spikeThresholdBytes,
+            leakDriftThresholdBytesPerMinute: Self.leakDriftThresholdBytesPerMinute
+        )
+        jitterMetrics = updatedJitter
+
+        if updatedJitter.lastDeltaBytes >= Int64(Self.spikeThresholdBytes) {
+            let deltaMB = Double(updatedJitter.lastDeltaBytes) / 1_048_576
+            logger.warning("Memory spike detected: +\(deltaMB, format: .fixed(precision: 1)) MB")
+        }
+        if updatedJitter.status == .suspectedLeak && previousStatus != .suspectedLeak {
+            let driftMB = updatedJitter.driftBytesPerMinute / 1_048_576
+            logger.warning("Sustained memory drift detected: +\(driftMB, format: .fixed(precision: 1)) MB/min")
+        }
+
         if sample.timestamp >= nextLogDate {
             nextLogDate = sample.timestamp.addingTimeInterval(logInterval)
             writeLog(sample)
         }
+    }
+
+    /// Computes sample-to-sample jitter, spike count, range, and drift slope.
+    nonisolated static func computeJitter(
+        from samples: [MemorySample],
+        spikeThresholdBytes: UInt64 = spikeThresholdBytes,
+        leakDriftThresholdBytesPerMinute: Double = leakDriftThresholdBytesPerMinute
+    ) -> MemoryJitterMetrics {
+        guard samples.count >= 2 else {
+            return MemoryJitterMetrics()
+        }
+
+        var minFootprint = UInt64.max
+        var maxFootprint: UInt64 = 0
+        var sumAbsDelta: UInt64 = 0
+        var maxJump: UInt64 = 0
+        var spikeCount = 0
+        var lastDelta: Int64 = 0
+        var risingPairs = 0
+
+        for index in 0..<samples.count {
+            let fp = samples[index].physicalFootprint
+            minFootprint = min(minFootprint, fp)
+            maxFootprint = max(maxFootprint, fp)
+
+            if index > 0 {
+                let prev = samples[index - 1].physicalFootprint
+                let delta = Int64(bitPattern: fp) &- Int64(bitPattern: prev)
+                lastDelta = delta
+                let absDelta = delta >= 0 ? UInt64(delta) : UInt64(-(delta + 1)) + 1
+                sumAbsDelta &+= absDelta
+
+                if delta > 0 {
+                    risingPairs += 1
+                    let jump = UInt64(delta)
+                    maxJump = max(maxJump, jump)
+                    if jump >= spikeThresholdBytes {
+                        spikeCount += 1
+                    }
+                }
+            }
+        }
+
+        let pairCount = samples.count - 1
+        let meanAbsDelta = sumAbsDelta / UInt64(pairCount)
+        let windowRange = maxFootprint >= minFootprint ? (maxFootprint - minFootprint) : 0
+
+        let elapsedSeconds = samples.last!.timestamp.timeIntervalSince(samples.first!.timestamp)
+        let netDelta = Double(samples.last!.physicalFootprint) - Double(samples.first!.physicalFootprint)
+        let driftPerMinute = elapsedSeconds > 0 ? (netDelta / elapsedSeconds) * 60.0 : 0
+
+        let risingRatio = Double(risingPairs) / Double(pairCount)
+        let status: MemoryJitterMetrics.Status
+        if samples.count >= 10 && driftPerMinute >= leakDriftThresholdBytesPerMinute && risingRatio >= 0.7 {
+            status = .suspectedLeak
+        } else if spikeCount >= 2 || meanAbsDelta >= spikeThresholdBytes / 2 {
+            status = .jittering
+        } else {
+            status = .stable
+        }
+
+        return MemoryJitterMetrics(
+            lastDeltaBytes: lastDelta,
+            maxJumpBytes: maxJump,
+            windowRangeBytes: windowRange,
+            meanAbsDeltaBytes: meanAbsDelta,
+            spikeCount: spikeCount,
+            driftBytesPerMinute: driftPerMinute,
+            status: status
+        )
     }
 
     nonisolated private static func capture() -> MemorySample {
@@ -172,10 +326,7 @@ final class MemoryMonitor {
     // MARK: - Persistence
 
     nonisolated private static var logDirectory: URL {
-        let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
-        return library
-            .appendingPathComponent("Logs", isDirectory: true)
-            .appendingPathComponent("myleaf", isDirectory: true)
+        AppPaths.logsDirectory
     }
 
     /// Seeds the chart with today's persisted samples after a relaunch.
@@ -236,4 +387,8 @@ final class MemoryMonitor {
             try? handle.write(contentsOf: line)
         }
     }
+}
+
+extension Notification.Name {
+    static let myleafMemoryPressure = Notification.Name("com.65zlui.myleaf.memoryPressure")
 }

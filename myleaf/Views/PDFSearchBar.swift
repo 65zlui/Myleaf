@@ -9,17 +9,28 @@ final class PDFSearchState {
     /// Whether the find bar is visible.
     var isPresented = false
 
-    /// Query text. Changing it re-runs the search immediately.
+    /// Maximum number of matches kept for highlighting/navigation. Very common
+    /// queries in long PDFs can otherwise create thousands of PDFSelections.
+    static let maxHighlightedMatches = 1000
+
+    /// Query text. Typing is debounced before running the search.
     var query = "" {
-        didSet { if query != oldValue { refresh() } }
+        didSet { if query != oldValue { scheduleSearch() } }
     }
 
     /// When true only exact-case matches are returned.
     var matchesCaseSensitively = false {
-        didSet { if matchesCaseSensitively != oldValue { refresh() } }
+        didSet {
+            guard matchesCaseSensitively != oldValue else { return }
+            searchTask?.cancel()
+            refresh()
+        }
     }
 
     private(set) var matchCount = 0
+    /// Total matches reported by the document (may exceed `matchCount`).
+    private(set) var totalMatchCount = 0
+    private(set) var isTruncated = false
     /// 1-based index of the current match for display; 0 when there is none.
     private(set) var currentMatchNumber = 0
 
@@ -30,6 +41,11 @@ final class PDFSearchState {
     private var document: PDFDocument?
     private var matches: [PDFSelection] = []
     private var currentIndex = 0
+    nonisolated(unsafe) private var searchTask: Task<Void, Never>?
+
+    deinit {
+        searchTask?.cancel()
+    }
 
     // MARK: - Presentation
 
@@ -37,10 +53,13 @@ final class PDFSearchState {
         self.document = document
         isPresented = true
         focusRequest += 1
+        searchTask?.cancel()
         refresh()
     }
 
     func dismiss() {
+        searchTask?.cancel()
+        searchTask = nil
         isPresented = false
         query = ""
         clearResults()
@@ -48,6 +67,8 @@ final class PDFSearchState {
 
     /// Drops the document as well; used when the editor switches files.
     func reset() {
+        searchTask?.cancel()
+        searchTask = nil
         document = nil
         dismiss()
     }
@@ -57,6 +78,7 @@ final class PDFSearchState {
     func syncDocument(_ document: PDFDocument?) {
         guard document !== self.document else { return }
         self.document = document
+        searchTask?.cancel()
         if isPresented {
             refresh()
         } else {
@@ -64,11 +86,30 @@ final class PDFSearchState {
         }
     }
 
+    /// Releases match selections/highlights under memory pressure without
+    /// closing the find bar.
+    func releaseCaches() {
+        searchTask?.cancel()
+        searchTask = nil
+        clearResults()
+    }
+
     /// Called by `PDFPreviewView` when it creates (or reuses) its PDFView.
     func attach(_ view: PDFView) {
         guard pdfView !== view else { return }
         pdfView = view
         applyHighlights()
+    }
+
+    /// Re-attaches existing match highlights after `pdfView.document` is reassigned.
+    func reapplyHighlights() {
+        applyHighlights()
+    }
+
+    /// Detaches from a `PDFView` that is being dismantled or switched away.
+    func detach(from view: PDFView) {
+        guard pdfView === view else { return }
+        pdfView = nil
     }
 
     // MARK: - Navigation
@@ -87,6 +128,20 @@ final class PDFSearchState {
 
     // MARK: - Searching
 
+    private func scheduleSearch() {
+        searchTask?.cancel()
+        guard isPresented, !query.isEmpty else {
+            searchTask = nil
+            clearResults()
+            return
+        }
+        searchTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.refresh()
+        }
+    }
+
     private func refresh() {
         guard isPresented, let document, !query.isEmpty else {
             clearResults()
@@ -94,7 +149,12 @@ final class PDFSearchState {
         }
 
         let options: NSString.CompareOptions = matchesCaseSensitively ? [] : [.caseInsensitive]
-        matches = document.findString(query, withOptions: options)
+        let allMatches = document.findString(query, withOptions: options)
+        totalMatchCount = allMatches.count
+        isTruncated = allMatches.count > Self.maxHighlightedMatches
+        matches = isTruncated
+            ? Array(allMatches.prefix(Self.maxHighlightedMatches))
+            : allMatches
         matchCount = matches.count
         currentIndex = 0
         // Kept independent of the PDFView: the bar must show a correct count
@@ -106,6 +166,8 @@ final class PDFSearchState {
     private func clearResults() {
         matches = []
         matchCount = 0
+        totalMatchCount = 0
+        isTruncated = false
         currentIndex = 0
         currentMatchNumber = 0
         pdfView?.highlightedSelections = nil
@@ -187,7 +249,7 @@ struct PDFSearchBar: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
         .overlay(
             RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+                .strokeBorder(Color.myleafSeparator, lineWidth: 1)
         )
         .onAppear { queryFocused = true }
         .onChange(of: state.focusRequest) { _, _ in
@@ -199,7 +261,8 @@ struct PDFSearchBar: View {
     private var resultLabel: String {
         if state.query.isEmpty { return "" }
         if state.matchCount == 0 { return "0" }
-        return "\(state.currentMatchNumber)/\(state.matchCount)"
+        let base = "\(state.currentMatchNumber)/\(state.matchCount)"
+        return state.isTruncated ? base + "+" : base
     }
 }
 

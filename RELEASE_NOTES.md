@@ -1,3 +1,62 @@
+# myleaf 0.3.5
+
+**Faster LaTeX compilation, memory jitter monitoring, bug fixes, and cross-platform decoupling.**
+
+## Highlights
+
+### Faster compilation
+- Persistent per-document build cache directories (`--keep-intermediates`) preserve
+  `.aux`, `.toc`, and `.bbl` intermediates across recompiles for saved files.
+- Offline-first Tectonic pass (`--only-cached`) avoids unnecessary bundle/package
+  network checks and automatically retries online if a resource is not yet cached.
+- Replaced 50 ms process polling with `terminationHandler` + `DispatchSemaphore`
+  for immediate completion wake-up.
+
+### Memory jitter monitoring & leak/churn fixes
+- Added sliding-window jitter and leak-drift metrics (`Last Δ`, `1m Range`,
+  `Avg Jitter`, `Spikes`, and `Stable` / `Jitter` / `Leak Risk` status badge) in
+  `Settings → Performance` and `OSLog` warnings for spikes/sustained drift.
+- Fixed a self-retain cycle in `MemoryMonitor`'s pressure event handler and added
+  `deinit` task cancellation in `PDFPreviewView` and `PDFSearchState`.
+- Added reference-counted pinning in `PDFCache` so active tab PDFs are not
+  evicted under memory pressure or multi-tab churn.
+- Reduced editor scroll allocation churn by removing redundant `Task` wrappers on
+  main-queue scroll notifications and caching the last highlighted viewport snippet.
+
+### Bug fixes
+- Isolated `LaTeXEditorView` / `PDFPreviewView` per tab and cleared undo history
+  on document switches so `⌘Z` and PDF search highlights never leak across tabs.
+- Restored underlying `.tex` source, saved state, and return-to-welcome flag when
+  reopening a closed PDF reader tab (`⇧⌘T`).
+- Kept the current document and surfaced an error message when opening an
+  unreadable `.tex` file fails instead of returning to the Welcome screen.
+- Updated `BibTeXParser` to accept `.`, `/`, and `+` in citation keys and to
+  preserve `%`-prefixed lines inside multiline field values.
+- Aligned long-paragraph syntax highlighting slices to composed character
+  boundaries and switched body text color to dynamic `NSColor.textColor`.
+- Avoided synchronous login-shell `which pandoc` checks during SwiftUI rendering
+  and redirected unused probe `stderr` streams to `/dev/null`.
+- Used unique temporary download filenames for Tectonic/Pandoc installers and
+  added re-entrancy guard for Pandoc installation.
+- Marked `AssistantSettings.apiKey` as loaded on direct writes so a subsequent
+  lazy load does not overwrite it.
+
+### Cross-platform decoupling
+- Extracted `FileDialogServicing`, `ClipboardServicing`, `FileOpeningServicing`,
+  `KeyValueStoring`, `SecretStoring`, `AppPaths`, pure-Foundation `LaTeXTokenizer`,
+  `PlatformColors`, `PlatformSplitView`, and injectable `LiteratureAssistantModel`
+  backend providers to reduce direct `AppKit` / macOS coupling across services,
+  view models, and SwiftUI views.
+
+## Packages
+
+- `myleaf-0.3.5.pkg` — installer (recommended)
+- `myleaf-0.3.5.dmg` — drag-to-Applications image (includes uninstallers)
+- `myleaf-0.3.5.zip`
+- `myleaf-uninstaller-0.3.5.pkg` / `myleaf-uninstaller-keepdata-0.3.5.pkg`
+
+---
+
 # myleaf 0.3.4
 
 **Responsive hover explanation card.** The PDF hover translation card now

@@ -8,6 +8,23 @@ struct TabSnapshot {
     let fileURL: URL?
     let showWelcome: Bool
     let pdfURL: URL?
+    let returnsToWelcomeOnClosePDF: Bool
+
+    init(
+        sourceText: String,
+        savedText: String,
+        fileURL: URL?,
+        showWelcome: Bool,
+        pdfURL: URL?,
+        returnsToWelcomeOnClosePDF: Bool = false
+    ) {
+        self.sourceText = sourceText
+        self.savedText = savedText
+        self.fileURL = fileURL
+        self.showWelcome = showWelcome
+        self.pdfURL = pdfURL
+        self.returnsToWelcomeOnClosePDF = returnsToWelcomeOnClosePDF
+    }
 }
 
 /// Owns the open document tabs in a window and tracks the active one.

@@ -8,10 +8,7 @@ enum BuildLogStore {
 
     /// ~/Library/Logs/myleaf
     static var directory: URL {
-        let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
-        return library
-            .appendingPathComponent("Logs", isDirectory: true)
-            .appendingPathComponent("myleaf", isDirectory: true)
+        AppPaths.logsDirectory
     }
 
     private static func fileStamp(_ date: Date) -> String {
@@ -57,11 +54,17 @@ enum BuildLogStore {
             }
     }
 
-    private static func pruneOldLogs() {
+    /// Removes all but the newest `limit` log files (used under memory pressure).
+    static func trim(keeping limit: Int) {
+        let keep = max(1, limit)
         let logs = recentLogs()
-        guard logs.count > maxLogCount else { return }
-        for url in logs.dropFirst(maxLogCount) {
+        guard logs.count > keep else { return }
+        for url in logs.dropFirst(keep) {
             try? FileManager.default.removeItem(at: url)
         }
+    }
+
+    private static func pruneOldLogs() {
+        trim(keeping: maxLogCount)
     }
 }

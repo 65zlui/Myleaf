@@ -10,10 +10,11 @@ final class ProjectHistoryManager {
     private let maxHistoryCount = 10
     private let historyKey = "recentProjectPaths"
     private let autoSaveKey = "autoSaveEnabled"
+    private let store: any KeyValueStoring
 
     /// Recent project file paths, most recent first
     var recentProjects: [URL] {
-        let paths = UserDefaults.standard.stringArray(forKey: historyKey) ?? []
+        let paths = store.stringArray(forKey: historyKey) ?? []
         return paths.compactMap { URL(fileURLWithPath: $0) }
             .filter { FileManager.default.fileExists(atPath: $0.path) }
     }
@@ -31,21 +32,23 @@ final class ProjectHistoryManager {
     /// Auto-save toggle, default ON
     var isAutoSaveEnabled: Bool {
         get {
-            if UserDefaults.standard.object(forKey: autoSaveKey) == nil {
+            if store.object(forKey: autoSaveKey) == nil {
                 return true // default ON
             }
-            return UserDefaults.standard.bool(forKey: autoSaveKey)
+            return store.bool(forKey: autoSaveKey)
         }
         set {
-            UserDefaults.standard.set(newValue, forKey: autoSaveKey)
+            store.set(newValue, forKey: autoSaveKey)
         }
     }
 
-    private init() {}
+    init(store: any KeyValueStoring = UserDefaultsKeyValueStore()) {
+        self.store = store
+    }
 
     /// Record a project as recently opened
     func recordProject(_ url: URL) {
-        var paths = UserDefaults.standard.stringArray(forKey: historyKey) ?? []
+        var paths = store.stringArray(forKey: historyKey) ?? []
         let path = url.path
 
         // Remove if already exists (will re-add at top)
@@ -59,18 +62,18 @@ final class ProjectHistoryManager {
             paths = Array(paths.prefix(maxHistoryCount))
         }
 
-        UserDefaults.standard.set(paths, forKey: historyKey)
+        store.set(paths, forKey: historyKey)
     }
 
     /// Remove a project from history
     func removeProject(_ url: URL) {
-        var paths = UserDefaults.standard.stringArray(forKey: historyKey) ?? []
+        var paths = store.stringArray(forKey: historyKey) ?? []
         paths.removeAll { $0 == url.path }
-        UserDefaults.standard.set(paths, forKey: historyKey)
+        store.set(paths, forKey: historyKey)
     }
 
     /// Clear all history
     func clearHistory() {
-        UserDefaults.standard.removeObject(forKey: historyKey)
+        store.removeObject(forKey: historyKey)
     }
 }

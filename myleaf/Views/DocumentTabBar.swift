@@ -32,7 +32,7 @@ struct DocumentTabBar: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: 28)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.myleafWindowBackground)
     }
 }
 
@@ -72,7 +72,7 @@ private struct DocumentTabItem: View {
         }
         .padding(.horizontal, 10)
         .frame(height: 28)
-        .background(isActive ? Color(nsColor: .controlBackgroundColor) : Color.clear)
+        .background(isActive ? Color.myleafControlBackground : Color.clear)
         .overlay(alignment: .bottom) {
             if isActive {
                 Rectangle()
