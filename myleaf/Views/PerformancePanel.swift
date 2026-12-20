@@ -1,10 +1,10 @@
 import SwiftUI
 import Charts
-import AppKit
 
 /// Settings → Performance: live memory chart + per-compile phase timings.
 struct PerformancePanel: View {
     var viewModel: EditorViewModel
+    var fileOpener: any FileOpeningServicing = PlatformServices.fileOpener
 
     @State private var memoryWindow: MemoryWindow = .fiveMinutes
 
@@ -48,10 +48,15 @@ struct PerformancePanel: View {
                 metric("Current", Int64(memory.currentFootprint).formattedFileSize, color: .blue)
                 metric("Peak", Int64(memory.peakFootprint).formattedFileSize, color: .orange)
                 metric("Resident", Int64(memory.residentSize).formattedFileSize, color: .secondary)
+                metric("Last Δ", formattedSignedBytes(memory.jitterMetrics.lastDeltaBytes), color: deltaColor)
+                metric("1m Range", Int64(memory.jitterMetrics.windowRangeBytes).formattedFileSize, color: .secondary)
+                metric("Avg Jitter", Int64(memory.jitterMetrics.meanAbsDeltaBytes).formattedFileSize, color: .secondary)
+                metric("Spikes", "\(memory.jitterMetrics.spikeCount)", color: memory.jitterMetrics.spikeCount > 0 ? .orange : .secondary)
                 Spacer()
+                jitterStatusBadge
                 if let logURL = memory.logFileURL {
                     Button("Memory Log") {
-                        NSWorkspace.shared.activateFileViewerSelecting([logURL])
+                        fileOpener.reveal(url: logURL)
                     }
                     .controlSize(.small)
                 }
@@ -266,11 +271,40 @@ struct PerformancePanel: View {
             .font(.callout)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, minHeight: 150)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            .background(Color.myleafControlBackground, in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func megabytes(_ bytes: UInt64) -> Double {
         Double(bytes) / 1_048_576
+    }
+
+    private var deltaColor: Color {
+        let delta = memory.jitterMetrics.lastDeltaBytes
+        if delta >= Int64(MemoryMonitor.spikeThresholdBytes) { return .red }
+        if delta > 0 { return .orange }
+        return .green
+    }
+
+    private var jitterStatusBadge: some View {
+        let status = memory.jitterMetrics.status
+        let color: Color
+        switch status {
+        case .stable: color = .green
+        case .jittering: color = .orange
+        case .suspectedLeak: color = .red
+        }
+        return Text(status.label)
+            .font(.caption.bold())
+            .foregroundStyle(color)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.14), in: Capsule())
+    }
+
+    private func formattedSignedBytes(_ bytes: Int64) -> String {
+        let sign = bytes > 0 ? "+" : (bytes < 0 ? "-" : "")
+        let magnitude = bytes == Int64.min ? UInt64(Int64.max) + 1 : UInt64(abs(bytes))
+        return "\(sign)\(Int64(min(magnitude, UInt64(Int64.max))).formattedFileSize)"
     }
 
     private func format(_ seconds: TimeInterval) -> String {

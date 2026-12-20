@@ -1,11 +1,25 @@
 import Foundation
+#if canImport(Security)
 import Security
+#endif
 
-/// Minimal Keychain wrapper for small secrets such as assistant API keys.
-enum KeychainStore {
-    private static let service = "com.65zlui.myleaf"
+/// Platform-agnostic interface for storing small secrets such as API keys.
+protocol SecretStoring {
+    func string(for account: String) -> String?
+    @discardableResult
+    func set(_ value: String?, for account: String) -> Bool
+}
 
-    static func string(for account: String) -> String? {
+#if canImport(Security)
+/// Minimal Keychain wrapper conforming to `SecretStoring`.
+final class KeychainSecretStore: SecretStoring {
+    private let service: String
+
+    init(service: String = "com.65zlui.myleaf") {
+        self.service = service
+    }
+
+    func string(for account: String) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -20,7 +34,7 @@ enum KeychainStore {
     }
 
     @discardableResult
-    static func set(_ value: String?, for account: String) -> Bool {
+    func set(_ value: String?, for account: String) -> Bool {
         let baseQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -35,3 +49,18 @@ enum KeychainStore {
         return SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess
     }
 }
+
+/// Static convenience facade preserving existing call sites.
+enum KeychainStore {
+    static let shared: any SecretStoring = KeychainSecretStore()
+
+    static func string(for account: String) -> String? {
+        shared.string(for: account)
+    }
+
+    @discardableResult
+    static func set(_ value: String?, for account: String) -> Bool {
+        shared.set(value, for: account)
+    }
+}
+#endif

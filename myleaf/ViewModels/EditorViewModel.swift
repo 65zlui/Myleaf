@@ -1,6 +1,5 @@
 import SwiftUI
 import PDFKit
-import UniformTypeIdentifiers
 import OSLog
 
 private let compileLogger = Logger(subsystem: "com.65zlui.myleaf", category: "build")
@@ -13,6 +12,7 @@ final class EditorViewModel: Identifiable {
     var document = LaTeXDocument()
     var pdfDocument: PDFDocument?
     private(set) var pdfCacheURL: URL?
+    nonisolated(unsafe) private var pinnedPDFCacheURL: URL?
     /// Standalone PDF reader mode (opened directly, independent of the .tex editor).
     private(set) var readerPDFDocument: PDFDocument?
     private(set) var readerPDFURL: URL?
@@ -83,15 +83,22 @@ final class EditorViewModel: Identifiable {
     private var hoverCache: [String: HoverExplanation] = [:]
     /// Incremented to ask the editor to show its find bar.
     var editorFindRequest = 0
+    /// Incremented whenever the backing document changes so the editor clears its undo history.
+    private(set) var documentVersion = 0
+    var hasUnsavedChanges: Bool {
+        !showWelcome && !isPDFReaderMode && document.sourceText != savedText
+    }
     /// Lazy: ToolManager probes installed tool versions. Do not initialize it
     /// during app launch; Settings or an install action will access it later.
     var toolManager: ToolManager { ToolManager.shared }
     let historyManager = ProjectHistoryManager.shared
     private let compiler: any LaTeXCompiling
+    private let fileDialogService: any FileDialogServicing
     private let restoreLastProjectOnStart: Bool
     private var savedText: String = ""
     private var autoSaveTask: Task<Void, Never>?
     private var compileTask: Task<Void, Never>?
+    nonisolated(unsafe) private var memoryPressureObserver: NSObjectProtocol?
 
     /// Identifies the compile that is still allowed to update the UI. Replaced
     /// when a compile starts and cleared when the document changes, so a slow
@@ -113,8 +120,13 @@ final class EditorViewModel: Identifiable {
 
     private var hasStarted = false
 
-    init(compiler: any LaTeXCompiling = LaTeXCompiler(), restoreLastProject: Bool = true) {
+    init(
+        compiler: any LaTeXCompiling = LaTeXCompiler(),
+        fileDialogService: (any FileDialogServicing)? = nil,
+        restoreLastProject: Bool = true
+    ) {
         self.compiler = compiler
+        self.fileDialogService = fileDialogService ?? PlatformServices.defaultFileDialog()
         self.restoreLastProjectOnStart = restoreLastProject
         LaunchMetrics.mark("viewModel.init.begin")
         savedText = document.sourceText
@@ -123,6 +135,15 @@ final class EditorViewModel: Identifiable {
         // the @State initializer more than once; running side effects here would
         // launch duplicate engine probes and auto-save tasks.
         showWelcome = true
+        memoryPressureObserver = NotificationCenter.default.addObserver(
+            forName: .myleafMemoryPressure,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.handleMemoryPressure()
+            }
+        }
         LaunchMetrics.mark("viewModel.init.end")
     }
 
@@ -142,13 +163,17 @@ final class EditorViewModel: Identifiable {
         }
 
         if restoreLastProjectOnStart, historyManager.hasHistory, let lastURL = historyManager.lastProject {
-            loadFile(url: lastURL)
+            loadFile(url: lastURL, isStartupRestore: true)
         }
 
         startAutoSaveIfNeeded()
     }
 
     deinit {
+        if let memoryPressureObserver {
+            NotificationCenter.default.removeObserver(memoryPressureObserver)
+        }
+        PDFCache.unpin(pinnedPDFCacheURL)
         print("[Deinit] EditorViewModel")
     }
 
@@ -161,6 +186,22 @@ final class EditorViewModel: Identifiable {
         hoverTask?.cancel()
         hoverTask = nil
         literatureAssistant.cancel()
+        setPDFCacheURL(nil)
+        if let memoryPressureObserver {
+            NotificationCenter.default.removeObserver(memoryPressureObserver)
+            self.memoryPressureObserver = nil
+        }
+    }
+
+    /// Frees non-essential caches when the system reports memory pressure.
+    private func handleMemoryPressure() {
+        hoverCache.removeAll(keepingCapacity: false)
+        clearHoverExplanation()
+        pdfSearch.releaseCaches()
+        compilationHistory.removeAll(keepingCapacity: false)
+        lastBuildLog = nil
+        lastBuildLogFile = nil
+        literatureAssistant.releaseCaches()
     }
 
     func makeSnapshot() -> TabSnapshot {
@@ -169,25 +210,26 @@ final class EditorViewModel: Identifiable {
             savedText: savedText,
             fileURL: document.fileURL,
             showWelcome: showWelcome,
-            pdfURL: readerPDFURL
+            pdfURL: readerPDFURL,
+            returnsToWelcomeOnClosePDF: returnsToWelcomeOnClosePDF
         )
     }
 
     func restore(from snapshot: TabSnapshot) {
-        if let pdfURL = snapshot.pdfURL, let pdf = PDFDocument(url: pdfURL) {
-            prepareForDocumentChange()
-            readerPDFDocument = pdf
-            readerPDFURL = pdfURL
-            showWelcome = false
-            errorMessage = nil
-            return
-        }
         prepareForDocumentChange()
         document = LaTeXDocument(sourceText: snapshot.sourceText, fileURL: snapshot.fileURL)
         savedText = snapshot.savedText
-        showWelcome = snapshot.showWelcome
         clearPDFPreview()
         errorMessage = nil
+
+        if let pdfURL = snapshot.pdfURL, let pdf = PDFDocument(url: pdfURL) {
+            readerPDFDocument = pdf
+            readerPDFURL = pdfURL
+            returnsToWelcomeOnClosePDF = snapshot.returnsToWelcomeOnClosePDF
+            showWelcome = false
+        } else {
+            showWelcome = snapshot.showWelcome
+        }
     }
 
     // MARK: - Compiler Detection
@@ -275,7 +317,7 @@ final class EditorViewModel: Identifiable {
     // MARK: - File Operations
 
     /// Load a file from URL (used by history auto-open and open panel)
-    func loadFile(url: URL) {
+    func loadFile(url: URL, isStartupRestore: Bool = false) {
         do {
             let content = try Self.readText(from: url)
             prepareForDocumentChange()
@@ -288,7 +330,11 @@ final class EditorViewModel: Identifiable {
         } catch {
             // File no longer accessible, remove from history
             historyManager.removeProject(url)
-            showWelcome = true
+            if isStartupRestore {
+                showWelcome = true
+            } else {
+                errorMessage = "Failed to open \(url.lastPathComponent): \(error.localizedDescription)"
+            }
         }
     }
 
@@ -301,9 +347,17 @@ final class EditorViewModel: Identifiable {
         showWelcome = false
     }
 
+    private func setPDFCacheURL(_ newURL: URL?) {
+        guard pdfCacheURL != newURL else { return }
+        PDFCache.unpin(pinnedPDFCacheURL)
+        pdfCacheURL = newURL
+        pinnedPDFCacheURL = newURL
+        PDFCache.pin(newURL)
+    }
+
     private func clearPDFPreview() {
         pdfDocument = nil
-        pdfCacheURL = nil
+        setPDFCacheURL(nil)
         // Cached PDFs are pruned by PDFCache (max 3) rather than deleted here:
         // the old PDFDocument may still be referenced by PDFView until its next
         // SwiftUI update. Keeping the file briefly avoids a deleted-file race.
@@ -313,6 +367,7 @@ final class EditorViewModel: Identifiable {
     /// the previous document. Compilation history is intentionally kept — the
     /// Performance panel shows timing history across documents.
     private func prepareForDocumentChange() {
+        documentVersion &+= 1
         activeCompileID = nil
         compileTask?.cancel()
         compileTask = nil
@@ -334,26 +389,15 @@ final class EditorViewModel: Identifiable {
     }
 
     func openDocument() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "tex")].compactMap { $0 }
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let url = fileDialogService.chooseOpenFile(allowedExtensions: ["tex"]) else { return }
 
         loadFile(url: url)
-        showWelcome = false
     }
 
     // MARK: - Standalone PDF Reader
 
     func openPDFDocument() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [UTType.pdf]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let url = fileDialogService.chooseOpenFile(allowedExtensions: ["pdf"]) else { return }
         loadPDF(url: url)
     }
 
@@ -394,11 +438,8 @@ final class EditorViewModel: Identifiable {
 
     func saveDocumentAs() {
         guard !showWelcome, !isPDFReaderMode else { return }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "tex")].compactMap { $0 }
-        panel.nameFieldStringValue = document.fileURL?.lastPathComponent ?? "document.tex"
-
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let name = document.fileURL?.lastPathComponent ?? "document.tex"
+        guard let url = fileDialogService.chooseSaveDestination(allowedExtensions: ["tex"], suggestedName: name) else { return }
 
         if writeToFile(url: url) {
             document.fileURL = url
@@ -466,8 +507,20 @@ final class EditorViewModel: Identifiable {
 
     func exportPDF() {
         guard !isPDFReaderMode else { return }
+        guard pdfCacheURL != nil || pdfDocument != nil else {
+            errorMessage = ExportError.noPDF.errorDescription
+            return
+        }
+        let targetName = (suggestedFileName as NSString).deletingPathExtension + ".pdf"
+        guard let destination = fileDialogService.chooseSaveDestination(allowedExtensions: ["pdf"], suggestedName: targetName) else {
+            return
+        }
         do {
-            try exportService.exportPDF(pdfDocument: pdfDocument, suggestedName: suggestedFileName)
+            try exportService.exportPDF(
+                sourceFileURL: pdfCacheURL,
+                pdfDocument: pdfDocument,
+                to: destination
+            )
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -479,9 +532,14 @@ final class EditorViewModel: Identifiable {
             errorMessage = ExportError.pandocNotFound.errorDescription
             return
         }
+        let targetName = (suggestedFileName as NSString).deletingPathExtension + ".docx"
+        guard let destination = fileDialogService.chooseSaveDestination(allowedExtensions: ["docx"], suggestedName: targetName) else {
+            return
+        }
+        let source = document.sourceText
         Task { [weak self] in
             do {
-                try await self?.exportService.exportWord(source: self?.document.sourceText ?? "", suggestedName: self?.suggestedFileName ?? "document.tex")
+                try await self?.exportService.exportWord(source: source, to: destination)
             } catch {
                 self?.errorMessage = error.localizedDescription
             }
@@ -489,6 +547,7 @@ final class EditorViewModel: Identifiable {
     }
 
     func installPandoc() {
+        guard !isInstallingPandoc else { return }
         isInstallingPandoc = true
         pandocInstallProgress = 0
         pandocInstallStatus = ""
@@ -614,7 +673,7 @@ final class EditorViewModel: Identifiable {
                 if let pdf = PDFDocument(url: output.pdfFileURL) {
                     self.clearHoverExplanation()
                     self.pdfDocument = pdf
-                    self.pdfCacheURL = output.pdfFileURL
+                    self.setPDFCacheURL(output.pdfFileURL)
                     // PDFPreviewView syncs the search state once the new
                     // document is actually installed in its PDFView.
                     // The previous cache file is retained until PDFCache.prune

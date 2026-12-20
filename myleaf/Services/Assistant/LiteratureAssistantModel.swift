@@ -16,7 +16,25 @@ final class LiteratureAssistantModel {
     private(set) var errorMessage: String?
     private(set) var lastQuery: String?
 
+    private let backendProvider: @MainActor () -> Result<any AssistantBackend, AssistantError>
     private var task: Task<Void, Never>?
+
+    init(
+        backendProvider: @escaping @MainActor () -> Result<any AssistantBackend, AssistantError> = LiteratureAssistantModel.defaultBackendProvider
+    ) {
+        self.backendProvider = backendProvider
+    }
+
+    static func defaultBackendProvider() -> Result<any AssistantBackend, AssistantError> {
+        #if os(macOS)
+        guard let path = PiCLIBackend.resolveExecutable(configuredPath: AssistantSettings.shared.piPath) else {
+            return .failure(.backendUnavailable("pi CLI not found. Install pi or set its path in Settings → Assistant."))
+        }
+        return .success(PiCLIBackend(executablePath: path))
+        #else
+        return .failure(.backendUnavailable("Local pi CLI backend is unavailable on this platform."))
+        #endif
+    }
 
     func run(_ query: String, documentContext: String) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -28,13 +46,15 @@ final class LiteratureAssistantModel {
         errorMessage = nil
         lastQuery = trimmed
 
-        guard let path = PiCLIBackend.resolveExecutable(configuredPath: AssistantSettings.shared.piPath) else {
+        let backend: any AssistantBackend
+        switch backendProvider() {
+        case .success(let resolved):
+            backend = resolved
+        case .failure(let error):
             isRunning = false
-            errorMessage = "pi CLI not found. Install pi or set its path in Settings → Assistant."
+            errorMessage = error.errorDescription
             return
         }
-
-        let backend = PiCLIBackend(executablePath: path)
         let systemPrompt = """
         You are a literature research assistant inside a LaTeX editor. Use the web_search tool to find relevant academic literature and web pages. Answer in Simplified Chinese, be concise, and list the sources with URLs. Do not modify files.
         """
@@ -69,5 +89,12 @@ final class LiteratureAssistantModel {
         task?.cancel()
         task = nil
         isRunning = false
+    }
+
+    /// Drops cached answer/error text under memory pressure.
+    func releaseCaches() {
+        guard !isRunning else { return }
+        answer = nil
+        errorMessage = nil
     }
 }

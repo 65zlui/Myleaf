@@ -1,5 +1,4 @@
 import SwiftUI
-import AppKit
 
 /// Shows the structured build log of the most recent LaTeX compilation:
 /// engine, input, command, engine output, exit status, and duration.
@@ -8,6 +7,8 @@ struct BuildLogView: View {
 
     let log: String
     let logFile: URL?
+    var clipboard: any ClipboardServicing = PlatformServices.clipboard
+    var fileOpener: any FileOpeningServicing = PlatformServices.fileOpener
 
     @State private var copied = false
 
@@ -21,13 +22,12 @@ struct BuildLogView: View {
 
                 if let logFile {
                     Button("Reveal in Finder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([logFile])
+                        fileOpener.reveal(url: logFile)
                     }
                 }
 
                 Button(copied ? "Copied" : "Copy") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(log, forType: .string)
+                    clipboard.copy(log)
                     copied = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                         copied = false
@@ -48,7 +48,7 @@ struct BuildLogView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
             }
-            .background(Color(nsColor: .textBackgroundColor))
+            .background(Color.myleafTextBackground)
 
             Divider()
 
@@ -72,7 +72,7 @@ struct BuildLogView: View {
                         at: BuildLogStore.directory,
                         withIntermediateDirectories: true
                     )
-                    NSWorkspace.shared.open(BuildLogStore.directory)
+                    fileOpener.open(url: BuildLogStore.directory)
                 }
             }
             .padding(.horizontal, 12)

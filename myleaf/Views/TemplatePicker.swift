@@ -67,7 +67,7 @@ struct TemplatePicker: View {
                             .textFieldStyle(.plain)
                     }
                     .padding(8)
-                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                    .background(Color.myleafControlBackground, in: RoundedRectangle(cornerRadius: 6))
                     .padding(.horizontal, 12)
                     .padding(.top, 12)
 
@@ -108,7 +108,7 @@ struct TemplatePicker: View {
             }
             .padding(10)
             .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            .background(Color.myleafControlBackground, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.2)))
         }
         .buttonStyle(.plain)

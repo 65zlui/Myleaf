@@ -19,10 +19,14 @@ final class AssistantSettings {
     private static let defaultBaseURL = "https://api.deepseek.com/v1"
     private static let defaultModel = "deepseek-chat"
 
+    private let secretStore: any SecretStoring
+    private let defaults: any KeyValueStoring
+
     var apiKey: String {
         didSet {
             guard !isLoadingKeychainValue else { return }
-            KeychainStore.set(apiKey, for: Self.apiKeyAccount)
+            apiKeyLoaded = true
+            secretStore.set(apiKey, for: Self.apiKeyAccount)
         }
     }
 
@@ -30,19 +34,19 @@ final class AssistantSettings {
     private var isLoadingKeychainValue = false
 
     var baseURL: String {
-        didSet { UserDefaults.standard.set(baseURL, forKey: Keys.baseURL) }
+        didSet { defaults.set(baseURL, forKey: Keys.baseURL) }
     }
 
     var model: String {
-        didSet { UserDefaults.standard.set(model, forKey: Keys.model) }
+        didSet { defaults.set(model, forKey: Keys.model) }
     }
 
     var hoverEnabled: Bool {
-        didSet { UserDefaults.standard.set(hoverEnabled, forKey: Keys.hoverEnabled) }
+        didSet { defaults.set(hoverEnabled, forKey: Keys.hoverEnabled) }
     }
 
     var piPath: String {
-        didSet { UserDefaults.standard.set(piPath, forKey: Keys.piPath) }
+        didSet { defaults.set(piPath, forKey: Keys.piPath) }
     }
 
     var hasAPIKey: Bool {
@@ -64,15 +68,19 @@ final class AssistantSettings {
     func loadAPIKeyIfNeeded() {
         guard !apiKeyLoaded else { return }
         apiKeyLoaded = true
-        let stored = KeychainStore.string(for: Self.apiKeyAccount) ?? ""
+        let stored = secretStore.string(for: Self.apiKeyAccount) ?? ""
         isLoadingKeychainValue = true
         apiKey = stored
         isLoadingKeychainValue = false
     }
 
-    private init() {
+    init(
+        secretStore: any SecretStoring = KeychainStore.shared,
+        defaults: any KeyValueStoring = UserDefaultsKeyValueStore()
+    ) {
+        self.secretStore = secretStore
+        self.defaults = defaults
         apiKey = ""
-        let defaults = UserDefaults.standard
         baseURL = defaults.string(forKey: Keys.baseURL) ?? Self.defaultBaseURL
         model = defaults.string(forKey: Keys.model) ?? Self.defaultModel
         if defaults.object(forKey: Keys.hoverEnabled) == nil {

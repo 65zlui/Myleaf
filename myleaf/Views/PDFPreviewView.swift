@@ -17,6 +17,7 @@ struct PDFPreviewView: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.pdfView = pdfView
         coordinator.onHover = onHover
+        coordinator.searchState = searchState
         pdfView.onMouseMoved = { [weak coordinator] point in
             coordinator?.handleMouseMove(at: point)
         }
@@ -29,6 +30,7 @@ struct PDFPreviewView: NSViewRepresentable {
 
     func updateNSView(_ pdfView: PDFView, context: Context) {
         context.coordinator.onHover = onHover
+        context.coordinator.searchState = searchState
         // Only touch the document when it actually changed. Re-assigning the
         // same document on unrelated SwiftUI updates would drop search
         // highlights and reset the scroll position while typing.
@@ -38,19 +40,30 @@ struct PDFPreviewView: NSViewRepresentable {
             // Re-run an open search against the new document *after* it is
             // installed, so highlights attach to the PDF the user sees.
             searchState?.syncDocument(pdfDocument)
+            searchState?.reapplyHighlights()
         }
         // Keeps the search state pointing at the live PDFView so highlights and
         // navigation land in the view the user actually sees.
         searchState?.attach(pdfView)
     }
 
+    static func dismantleNSView(_ pdfView: PDFView, coordinator: Coordinator) {
+        coordinator.resetHover()
+        coordinator.searchState?.detach(from: pdfView)
+    }
+
     /// Debounces mouse movement into sentence-level hover contexts.
     final class Coordinator {
         weak var pdfView: HoverPDFView?
+        weak var searchState: PDFSearchState?
         var onHover: ((HoverContext?) -> Void)?
 
         private var hoverTask: Task<Void, Never>?
         private var pendingPassage: String?
+
+        deinit {
+            hoverTask?.cancel()
+        }
 
         func handleMouseMove(at point: NSPoint) {
             guard let pdfView,

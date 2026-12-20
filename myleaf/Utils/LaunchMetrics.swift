@@ -7,12 +7,7 @@ enum LaunchMetrics {
     private static let start = Date()
     private static let logger = Logger(subsystem: "com.65zlui.myleaf", category: "launch")
 
-    private static let logDirectory: URL = {
-        let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
-        return library
-            .appendingPathComponent("Logs", isDirectory: true)
-            .appendingPathComponent("myleaf", isDirectory: true)
-    }()
+    private static var logDirectory: URL { AppPaths.logsDirectory }
 
     private static let writeQueue = DispatchQueue(
         label: "com.65zlui.myleaf.launch-log",

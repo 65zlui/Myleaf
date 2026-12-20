@@ -146,11 +146,7 @@ final class LaTeXCompiler: LaTeXCompiling {
 
     /// App Support path where tectonic is installed
     private var installedTectonicPath: URL {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        return appSupport
-            .appendingPathComponent("myleaf", isDirectory: true)
-            .appendingPathComponent("bin", isDirectory: true)
-            .appendingPathComponent("tectonic")
+        AppPaths.managedBinDirectory.appendingPathComponent("tectonic")
     }
 
     // MARK: - Engine Detection
@@ -282,7 +278,7 @@ final class LaTeXCompiler: LaTeXCompiling {
 
         let pipe = Pipe()
         process.standardOutput = pipe
-        process.standardError = Pipe()
+        process.standardError = FileHandle.nullDevice
 
         do {
             try process.run()
@@ -321,13 +317,23 @@ final class LaTeXCompiler: LaTeXCompiling {
         let fm = FileManager.default
         let workDir = fm.temporaryDirectory
             .appendingPathComponent("myleaf-build-\(UUID().uuidString)")
-        let outDir = workDir.appendingPathComponent("output")
+        // Reuse a per-document output directory so Tectonic/pdflatex can keep
+        // .aux/.toc/.bbl intermediates between compiles; fall back to an ephemeral
+        // directory for unsaved buffers.
+        let usesPersistentCache = (documentURL != nil)
+        let outDir: URL
+        if let documentURL {
+            outDir = Self.persistentBuildDirectory(for: documentURL)
+        } else {
+            outDir = workDir.appendingPathComponent("output")
+        }
 
         do {
+            try fm.createDirectory(at: workDir, withIntermediateDirectories: true)
             try fm.createDirectory(at: outDir, withIntermediateDirectories: true)
         } catch {
             return .failure(.processError(
-                "Failed to create temp directory: \(error.localizedDescription)",
+                "Failed to create build directory: \(error.localizedDescription)",
                 log: "", logFile: nil
             ))
         }
@@ -383,10 +389,18 @@ final class LaTeXCompiler: LaTeXCompiling {
         }
 
         let workingDirectory = inputFile.deletingLastPathComponent()
-        let arguments: [String]
+        var arguments: [String]
         switch engine.kind {
         case .tectonic:
-            arguments = ["--outdir", outDir.path, "--keep-logs", inputFile.path]
+            arguments = [
+                "--only-cached",
+                "--outdir", outDir.path,
+                "--keep-logs"
+            ]
+            if usesPersistentCache {
+                arguments.append("--keep-intermediates")
+            }
+            arguments.append(inputFile.path)
         case .pdflatex:
             arguments = [
                 "-interaction=nonstopmode",
@@ -397,19 +411,39 @@ final class LaTeXCompiler: LaTeXCompiling {
         }
 
         let preparation = Date().timeIntervalSince(startedAt)
-        let commandLine = ([engine.path] + arguments).map(Self.shellQuoted).joined(separator: " ")
+        var commandLine = ([engine.path] + arguments).map(Self.shellQuoted).joined(separator: " ")
         buildLogger.info("Running \(engine.versionDescription, privacy: .public): \(commandLine, privacy: .public)")
 
         let engineLogURL = workDir.appendingPathComponent("build.log")
         let engineStart = Date()
-        let run = await runProcess(
+        var run = await runProcess(
             executable: URL(fileURLWithPath: engine.path),
             arguments: arguments,
             workingDirectory: workingDirectory,
             logURL: engineLogURL
         )
+        var engineLog = readLog(at: engineLogURL)
+
+        // Fast-path retry: if Tectonic's offline `--only-cached` pass failed because
+        // a package/bundle resource is not yet cached locally, retry once online.
+        if engine.kind == .tectonic,
+           run.launchError == nil,
+           !run.timedOut,
+           (run.exitCode ?? -1) != 0,
+           Self.shouldRetryWithoutOnlyCached(log: engineLog) {
+            let onlineArguments = arguments.filter { $0 != "--only-cached" }
+            arguments = onlineArguments
+            commandLine = ([engine.path] + arguments).map(Self.shellQuoted).joined(separator: " ")
+            buildLogger.info("Retrying Tectonic without --only-cached (uncached resource detected)")
+            run = await runProcess(
+                executable: URL(fileURLWithPath: engine.path),
+                arguments: arguments,
+                workingDirectory: workingDirectory,
+                logURL: engineLogURL
+            )
+            engineLog = readLog(at: engineLogURL)
+        }
         let engineDuration = Date().timeIntervalSince(engineStart)
-        let engineLog = readLog(at: engineLogURL)
 
         // Move the PDF into a persistent cache before building the log so its
         // time is measured and PDFKit can open it file-backed.
@@ -537,6 +571,39 @@ final class LaTeXCompiler: LaTeXCompiling {
         return lines.joined(separator: "\n")
     }
 
+    private static func persistentBuildDirectory(for documentURL: URL) -> URL {
+        let base = AppPaths.cachesDirectory.appendingPathComponent("builds", isDirectory: true)
+        let key = stableBuildCacheKey(for: documentURL.standardizedFileURL.path)
+        return base.appendingPathComponent(key, isDirectory: true)
+    }
+
+    private static func stableBuildCacheKey(for path: String) -> String {
+        // FNV-1a 64-bit hash — deterministic across launches, zero extra imports.
+        var hash: UInt64 = 0xcbf29ce484222325
+        for byte in path.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 0x100000001b3
+        }
+        return String(format: "%016llx", hash)
+    }
+
+    static func shouldRetryWithoutOnlyCached(log: String) -> Bool {
+        let lowered = log.lowercased()
+        let markers = [
+            "only-cached",
+            "only cached",
+            "not found in cache",
+            "not cached",
+            "could not find",
+            "cannot download",
+            "unable to load",
+            "failed to open",
+            "file `",
+            "bundle"
+        ]
+        return markers.contains { lowered.contains($0) }
+    }
+
     private static func seconds(_ value: TimeInterval) -> String {
         String(format: "%.3f", value)
     }
@@ -636,32 +703,34 @@ final class LaTeXCompiler: LaTeXCompiling {
                     process.standardOutput = logHandle
                     process.standardError = logHandle
 
+                    let semaphore = DispatchSemaphore(value: 0)
+                    process.terminationHandler = { _ in
+                        semaphore.signal()
+                    }
+
                     do {
                         try process.run()
                     } catch {
+                        process.terminationHandler = nil
                         try? logHandle.close()
                         continuation.resume(returning: ProcessRunResult(launchError: error.localizedDescription))
                         return
                     }
                     cancellation.attach(process)
 
-                    let deadline = Date().addingTimeInterval(timeout)
+                    let waitResult = semaphore.wait(timeout: .now() + timeout)
                     var timedOut = false
-                    while process.isRunning {
-                        if Date() > deadline {
-                            timedOut = true
-                            process.terminate()
-                            // Give the engine a moment to exit cleanly, then force kill.
-                            Thread.sleep(forTimeInterval: 1.0)
-                            if process.isRunning {
-                                kill(process.processIdentifier, SIGKILL)
-                            }
-                            break
+                    if waitResult == .timedOut {
+                        timedOut = true
+                        process.terminate()
+                        // Give the engine a moment to exit cleanly, then force kill.
+                        if semaphore.wait(timeout: .now() + 1.0) == .timedOut, process.isRunning {
+                            kill(process.processIdentifier, SIGKILL)
                         }
-                        Thread.sleep(forTimeInterval: 0.05)
                     }
 
                     process.waitUntilExit()
+                    process.terminationHandler = nil
                     try? logHandle.close()
 
                     if timedOut {

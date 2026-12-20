@@ -8,13 +8,9 @@ final class TectonicInstaller {
     var progress: Double = 0
     var statusMessage = ""
 
-    private let appSupportDir: URL = {
-        let fm = FileManager.default
-        let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        return appSupport.appendingPathComponent("myleaf", isDirectory: true)
-    }()
+    private var appSupportDir: URL { AppPaths.appSupportDirectory }
 
-    var binDir: URL { appSupportDir.appendingPathComponent("bin", isDirectory: true) }
+    var binDir: URL { AppPaths.managedBinDirectory }
     var tectonicPath: URL { binDir.appendingPathComponent("tectonic") }
 
     var isInstalled: Bool {
@@ -107,8 +103,9 @@ final class TectonicInstaller {
             throw InstallerError.networkError("Download failed with HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)")
         }
 
-        // Move to a known temp location (the download URL is ephemeral)
-        let dest = FileManager.default.temporaryDirectory.appendingPathComponent("tectonic-download.tar.gz")
+        // Move to a unique temp location so concurrent installs never collide.
+        let dest = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tectonic-download-\(UUID().uuidString).tar.gz")
         try? FileManager.default.removeItem(at: dest)
         try FileManager.default.moveItem(at: localURL, to: dest)
 

@@ -67,7 +67,7 @@ struct HoverExplanationCard: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
         .overlay(
             RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+                .strokeBorder(Color.myleafSeparator, lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
     }

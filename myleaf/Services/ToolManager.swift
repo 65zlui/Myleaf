@@ -48,12 +48,9 @@ final class ToolManager {
     private let fm = FileManager.default
     private var refreshGeneration = 0
 
-    private let appSupportDir: URL = {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        return appSupport.appendingPathComponent("myleaf", isDirectory: true)
-    }()
+    private var appSupportDir: URL { AppPaths.appSupportDirectory }
 
-    var binDir: URL { appSupportDir.appendingPathComponent("bin", isDirectory: true) }
+    var binDir: URL { AppPaths.managedBinDirectory }
 
     private init() {
         refreshAll()
@@ -122,7 +119,7 @@ final class ToolManager {
         process.arguments = ["--version"]
         let pipe = Pipe()
         process.standardOutput = pipe
-        process.standardError = Pipe()
+        process.standardError = FileHandle.nullDevice
 
         do {
             try process.run()

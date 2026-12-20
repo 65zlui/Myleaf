@@ -125,14 +125,16 @@ struct TabContentView: View {
             }
 
             // Main split view
-            HSplitView {
+            PlatformSplitView {
                 // Left: LaTeX editor with syntax highlighting
                 LaTeXEditorView(
                     text: $viewModel.document.sourceText,
-                    findRequest: viewModel.editorFindRequest
+                    findRequest: viewModel.editorFindRequest,
+                    documentVersion: viewModel.documentVersion
                 )
+                .id(viewModel.id)
                 .frame(minWidth: 300)
-
+            } trailing: {
                 // Right: PDF preview
                 pdfPane
                     .frame(minWidth: 300)
@@ -171,6 +173,7 @@ struct TabContentView: View {
                             }
                         }
                     )
+                    .id(viewModel.id)
                 } else {
                     placeholderView
                 }
@@ -235,7 +238,7 @@ struct TabContentView: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(Color.myleafControlBackground)
     }
 
     private var compilerNotFoundBanner: some View {
@@ -285,8 +288,8 @@ struct TabContentView: View {
                     .font(.headline)
                 Spacer()
 
-                // If pandoc not found, show install button
-                if error.contains("Pandoc") && !viewModel.exportService.isPandocInstalled {
+                // If pandoc not found, show install button (shell-free check safe on main thread)
+                if error.contains("Pandoc") && !viewModel.exportService.hasKnownPandocBinary {
                     Button("Install Pandoc") {
                         viewModel.errorMessage = nil
                         viewModel.installPandoc()

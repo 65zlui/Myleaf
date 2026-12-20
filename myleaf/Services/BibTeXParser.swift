@@ -19,8 +19,7 @@ final class BibTeXParser {
 
     /// Parse raw BibTeX content into a list of entries.
     static func parse(_ content: String) throws -> [BibTeXEntry] {
-        let cleaned = stripComments(content)
-        return try extractEntries(from: cleaned)
+        try extractEntries(from: content)
     }
 
     /// Parse a .bib file at the given URL.
@@ -31,10 +30,10 @@ final class BibTeXParser {
 
     // MARK: - Private
 
-    private static func stripComments(_ text: String) -> String {
-        text.split(separator: "\n", omittingEmptySubsequences: false)
-            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("%") }
-            .joined(separator: "\n")
+    private static func skipCommentLine(_ scanner: inout Scanner) {
+        while let ch = scanner.scanCharacter() {
+            if ch == "\n" || ch == "\r" { break }
+        }
     }
 
     private static func extractEntries(from text: String) throws -> [BibTeXEntry] {
@@ -47,6 +46,12 @@ final class BibTeXParser {
             scanWhitespace(&scanner)
 
             if scanner.isAtEnd { break }
+
+            // Skip top-level % comment lines without touching % inside field values.
+            if scanner.peek() == "%" {
+                skipCommentLine(&scanner)
+                continue
+            }
 
             // Look for @ at start of entry
             guard let nextChar = scanner.scanCharacter(), nextChar == "@" else {
@@ -79,8 +84,8 @@ final class BibTeXParser {
             // Skip whitespace
             scanWhitespace(&scanner)
 
-            // Scan citation key
-            guard let key = scanWord(&scanner) else {
+            // Scan citation key (allows DBLP/arXiv/DOI characters such as '.', '/', '+').
+            guard let key = scanCitationKey(&scanner, closeDelimiter: closeDelimiter) else {
                 throw BibTeXError.invalidFormat("expected citation key")
             }
 
@@ -231,6 +236,17 @@ final class BibTeXParser {
         }
 
         return value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func scanCitationKey(_ scanner: inout Scanner, closeDelimiter: Character) -> String? {
+        var key = ""
+        while let ch = scanner.peek(),
+              !ch.isWhitespace,
+              ch != ",",
+              ch != closeDelimiter {
+            key.append(scanner.scanCharacter()!)
+        }
+        return key.isEmpty ? nil : key
     }
 
     private static func scanWord(_ scanner: inout Scanner) -> String? {
