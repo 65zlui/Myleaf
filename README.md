@@ -1,104 +1,46 @@
 # myleaf
 
-> A native macOS LaTeX editor crafted for academic writing.
+> A fast, lightweight native macOS LaTeX editor and PDF reading workspace for academic writing.
 
-myleaf is a native macOS LaTeX editor built with SwiftUI, offering out-of-the-box LaTeX compilation, syntax highlighting, PDF preview, and template management. No manual TeX distribution installation required — the app features automatic Tectonic engine installation.
+[中文文档](README-zh.md) · [Releases](https://github.com/65zlui/Myleaf/releases) · [Debugging Notes](DEBUGGING.md)
 
-![macOS](https://img.shields.io/badge/platform-macOS_14+-blue) ![Swift](https://img.shields.io/badge/Swift-5.9-orange) ![License](https://img.shields.io/badge/license-MIT-green)
+![version](https://img.shields.io/badge/version-v0.3.6-brightgreen)
+![macOS](https://img.shields.io/badge/platform-macOS_14+-blue)
+![Swift](https://img.shields.io/badge/Swift-5.9-orange)
+![License](https://img.shields.io/badge/license-MIT-green)
+
+---
+
+## Highlights
+
+- **Fast offline-first compilation** — Uses Tectonic (`--only-cached`) with persistent per-document build caches (`--keep-intermediates`) and automatic online fallback, plus `pdflatex` fallback. Process completion uses `terminationHandler` + `DispatchSemaphore` (no polling delay), logs go to files (no pipe deadlocks), and runs time out cleanly after 5 minutes.
+- **Native LaTeX editor** — `NSTextView`-backed with debounced viewport syntax highlighting wrapped in `autoreleasepool`, dynamic light/dark mode support, UTF-16 safe slicing, capped 100-level undo history isolated per tab, smart plain-text paste, and native find/replace (`⌘F`).
+- **Live PDF preview & reader** — `PDFKit` file-backed preview cached in `~/Library/Caches/myleaf/pdfs` with reference-counted pinning so active tabs are never evicted under memory pressure. Open any standalone PDF (`⌘⇧O`) without a `.tex` file, search with multi-match highlighting (`⌘⇧F`), and release decoded page tiles cleanly on tab close/switch.
+- **Hover translation & literature assistant** — In standalone PDF reading mode, hover a sentence for 350 ms to get a Simplified Chinese translation and its role in context (BYOK DeepSeek API key stored in macOS Keychain). The Literature Assistant panel runs local `pi` CLI with `web_search` enabled via an injectable backend provider.
+- **Multi-tab workspace** — Compact in-window tabs (`⌘T` / `⌘W` / `⇧⌘T` / `⌃Tab` / `⌘1`–`⌘9`). Reopening a closed tab restores both PDF reader state and the underlying `.tex` source, saved state, and return-to-welcome flag.
+- **19 built-in templates (AES-256-GCM packed)** — Conference (8), Journal (3), and bilingual Chinese/English Thesis (8) templates packaged inside an encrypted `templates.mlpack` bundle (`MLTP` header + `CryptoKit` AES-256-GCM). Plaintext `.tex` sources are kept out of the repository and release bundles.
+- **BibTeX & export** — Structured `.bib` parsing (supports `.`, `/`, `+` citation keys and preserves `%`-prefixed lines inside multiline fields), batch `\cite{key}` insertion, PDF export (`⌘E`), and Pandoc DOCX export (`⌘⇧E`) with in-app Pandoc/Tectonic installers.
+- **Memory jitter monitoring & diagnostics** — Samples `task_info(TASK_VM_INFO)` every 2 s, computes sliding-window jitter and leak-drift indicators (`Last Δ`, `1m Range`, `Avg Jitter`, `Spikes`, `Stable` / `Jitter` / `Leak Risk`), writes 1-minute JSONL logs (7-day retention), and records build phase timings and launch marks.
+- **Cross-platform-ready core boundaries** — Direct `AppKit` / macOS calls in services, view models, and SwiftUI views are abstracted behind `FileDialogServicing`, `ClipboardServicing`, `FileOpeningServicing`, `KeyValueStoring`, `SecretStoring`, `AppPaths`, pure-Foundation `LaTeXTokenizer`, `PlatformColors`, and `PlatformSplitView`.
 
 ---
 
 ## Screenshots
 
-| **Template Picker** | **Settings** |
+| Template Picker | Settings |
+| :---: | :---: |
 | ![Template Picker](screenshots/template-picker.png) | ![Settings](screenshots/settings.png) |
-
----
-
-## Features
-
-### LaTeX Editor
-- **Syntax highlighting**: Color-coded tokens for comments, commands, environments, math mode, and braces with dark/light mode support
-- **Native editing experience**: NSTextView-based with undo/redo, auto-indent, monospaced font; undo history is capped at 100 levels to bound memory on large documents
-- **Find bar**: Cmd+F opens the native NSTextView find bar with incremental search, next/previous, match highlighting and replace
-- **Smart paste**: Automatically strips rich text formatting on paste, with instant syntax highlighting
-
-### PDF Preview
-- **Live preview**: PDFKit-powered rendering, displayed immediately after compilation
-- **Split-pane layout**: Draggable divider between editor and PDF preview
-- **File-backed PDFs**: Compiled PDFs are cached in `~/Library/Caches/myleaf/pdfs` (max 3 files) and opened by URL, avoiding a full in-memory `Data` copy for large documents
-- **PDF search**: Cmd+Shift+F (or the toolbar magnifier) opens a find bar over the preview; all matches are highlighted, Return/chevrons cycle through them, with a match-case toggle
-
-### Multi-Tab Workspace
-- **In-window tabs**: compact tab bar with `+` button; each tab keeps its own document, PDF reader, search, assistant and compile state; new tabs open the Welcome screen
-- **Tab commands**: New Tab (`⌘T`), Close Tab (`⌘W`), Reopen Closed Tab (`⇧⌘T`, restores unsaved text and PDF reader state), Next/Previous Tab (`⌃Tab` / `⌃⇧Tab`), Select Tab 1–8 (`⌘1`–`⌘8`), Last Tab (`⌘9`)
-- **Compact stable top bar**: unified compact window toolbar and a toolbar that stays mounted across Welcome, editor and PDF reader states
-
-### PDF Reader & AI Assistant
-- **Standalone PDF reader**: File → Open PDF… (Cmd+Shift+O) or the Welcome screen opens any PDF without a `.tex` file; closing returns to the editor or Welcome screen
-- **Hover translation & role explanation**: In PDF reading mode, hover over a sentence for 350 ms to see a Simplified Chinese translation and its role in the surrounding text. Uses your own DeepSeek API key configured in Settings → Assistant (stored in macOS Keychain); hover lookups only run in PDF reading mode
-- **Literature Assistant**: Toolbar button opens a panel with three preset queries and free-form input; runs the local `pi` CLI with only its `web_search` tool enabled, reusing pi's own login and model configuration
-
-### LaTeX Compilation
-- **Multi-engine support**: Tectonic (preferred) with automatic fallback to pdflatex
-- **Project-aware**: Compiles in the document's folder, so `\input`, `\includegraphics`, and `.bib` references resolve correctly
-- **Newest-engine selection**: Probes every installed Tectonic build (`--version`) and uses the newest one; older 0.16.x releases can spend seconds on bundle-index network checks before doing any work
-- **One-click install**: In-app Tectonic download and installation from GitHub Releases
-- **Reliable process handling**: Logs are captured to files (no pipe deadlocks) and a 5-minute timeout stops runaway builds
-- **Build logs with phase timings**: Every compile records engine version, command, full output, exit status, and preparation / engine-run / PDF-read / total wall time under `~/Library/Logs/myleaf`, viewable in-app with Cmd+Shift+L
-- **Shortcut**: Cmd+B to compile
-
-### Template System
-- **19 built-in templates** in three categories:
-  - **Conference** (8): AAAI, NeurIPS, CHI, SIGGRAPH, UbiComp, MobiSys, MobiCom, CCF Chinese
-  - **Journal** (3): SCI, EI, IEEE Transactions
-  - **Thesis** (8): Bilingual Chinese/English templates for Science, Engineering, Liberal Arts, and Fine Arts — both Bachelor's and Master's levels
-- Quick template selection when creating new documents
-
-### Export
-- **PDF export**: Save the current PDF preview to a file
-- **Word export**: Convert LaTeX to DOCX via Pandoc, with in-app Pandoc installation
-
-### BibTeX Reference Management
-- Import `.bib` files with structured entry parsing
-- Search and batch-select citations
-- Automatic `\cite{key}` insertion before `\end{document}`
-
-### Project Management
-- **Recent projects**: Remembers the last 10 opened files
-- **Auto-save**: Automatic save every 30 seconds (toggleable)
-- **Session restore**: Reopens the last edited project on launch
-- **In-app updates**: Settings → General → Updates checks GitHub releases; one click downloads the `.pkg` and opens Installer (macOS still asks for admin approval)
-
-### Security & Diagnostics
-- **Release hardening**: Hardened Runtime, symbol stripping, anti-debug protection (ptrace)
-- **Performance panel**: Settings → Performance shows a live physical-footprint chart (1/5/15/30 min), current/peak/resident counters, and per-compile phase timings (preparation / engine / PDF cache) with the recent build list
-- **Memory diagnostics**: Live physical footprint and peak (sampled every 2 s via `task_info`); one sample per minute is written to `~/Library/Logs/myleaf/memory-*.jsonl` (last 7 days kept)
-- **Launch timing**: phase marks (`app.init`, `viewModel.start`, `firstWindow`, `engine.ready`, …) are written to `~/Library/Logs/myleaf/launch-*.log`
-- **Debug logging**: deinit tracing for views, coordinators, and the view model
 
 ---
 
 ## Installation
 
-### System Requirements
+### Requirements
 
 - macOS 14.0 (Sonoma) or later
-- Apple Silicon (ARM64) or Intel (x86_64)
+- Apple Silicon (`arm64`) or Intel (`x86_64`)
 
-### Install / uninstall modes
-
-Download the latest release from the [Releases](https://github.com/65zlui/myleaf/releases) page. There are three supported modes; all packages can be double-clicked in Finder and macOS will ask for an administrator password.
-
-| # | Mode | Package | Effect |
-|---|------|---------|--------|
-| 1 | **Full install** | `myleaf-0.3.6.pkg`, or drag the app from the DMG/ZIP | Installs `/Applications/myleaf.app` |
-| 2 | **Full uninstall** | `myleaf-uninstaller-0.3.6.pkg` (DMG: `Uninstall myleaf.pkg`) | Removes the app **and** all per-user data |
-| 3 | **Uninstall, keep data** | `myleaf-uninstaller-keepdata-0.3.6.pkg` (DMG: `Uninstall myleaf (keep data).pkg`) | Removes only the app; settings, history, tools, and logs stay for the next install |
-
-> **Upgrades**: the `.pkg` installer quits myleaf and removes older `myleaf*.app` copies from `/Applications` and `~/Applications` before writing the new bundle, so versions never sit side by side. Settings → General → Installation lists any remaining copies (including Xcode build outputs) and warns when more than one is registered.
-
-### Homebrew Cask
+### Homebrew Cask (Recommended)
 
 ```bash
 brew tap 65zlui/myleaf https://github.com/65zlui/Myleaf
@@ -106,197 +48,128 @@ brew trust 65zlui/myleaf        # Homebrew 7+ only; skip on older versions
 brew install --cask myleaf
 ```
 
-The cask downloads the same DMG as the GitHub release and strips its quarantine
-attribute after installation, so the ad-hoc-signed app launches without a
-Gatekeeper prompt. If myleaf was previously installed from the `.pkg`/DMG,
-remove `/Applications/myleaf.app` first, or add `--adopt`.
+The cask downloads the release DMG and strips its quarantine attribute so the ad-hoc-signed app opens without a Gatekeeper prompt.
 
-Upgrade with `brew upgrade --cask myleaf` (or Settings → General → Updates).
-Uninstall with `brew uninstall --cask myleaf`; add `--zap` to also remove user
-data, downloaded tools, logs, and caches.
+- **Upgrade** (preserves all caches, tools, and preferences): `brew upgrade --cask myleaf`
+- **Uninstall** (keeps user data): `brew uninstall --cask myleaf`
+- **Full uninstall** (removes user data & caches): `brew uninstall --zap --cask myleaf`
 
-> If GitHub is slow or blocked, tap via SSH instead:
-> `brew tap 65zlui/myleaf git@github.com:65zlui/Myleaf.git`. Homebrew downloads
-> the DMG with `curl`; if release downloads time out, export `HTTPS_PROXY` /
-> `ALL_PROXY` for the install command (the in-app updater uses the system proxy
-> settings and may work without this).
+> If GitHub is slow or blocked, tap via SSH (`git@github.com:65zlui/Myleaf.git`) or configure `HTTPS_PROXY` / `ALL_PROXY`.
 
-### Paths
+### Release Packages
 
-| What | Path | Mode 2 (full) | Mode 3 (keep data) |
-|------|------|---------------|--------------------|
-| Application | `/Applications/myleaf.app` | removed | removed |
-| Managed tools (Tectonic/Pandoc) | `~/Library/Application Support/myleaf` | removed | kept |
-| Build logs | `~/Library/Logs/myleaf` | removed | kept |
-| Preferences, recent projects, auto-save | `~/Library/Preferences/com.65zlui.myleaf.plist` | removed | kept |
-| Tectonic package cache | `~/Library/Caches/Tectonic` | removed | kept |
-| App cache / HTTP storage | `~/Library/Caches/com.65zlui.myleaf`, `~/Library/HTTPStorages/com.65zlui.myleaf` | removed | kept |
-| PDF preview cache | `~/Library/Caches/myleaf/pdfs` | removed | kept |
-| Saved window state | `~/Library/Saved Application State/com.65zlui.myleaf.savedState` | removed | kept |
-| Legacy sandbox container | `~/Library/Containers/com.65zlui.myleaf` | removed | kept |
+Download from [Releases](https://github.com/65zlui/Myleaf/releases):
 
-Your `.tex` projects and system TeX/Pandoc installations are **never** touched in any mode.
+| Mode | Package | Effect |
+| --- | --- | --- |
+| **Full install / upgrade** | `myleaf-0.3.6.pkg` (or DMG/ZIP) | Installs `/Applications/myleaf.app`; upgrades preserve all user data and caches |
+| **Uninstall (keep data)** | `myleaf-uninstaller-keepdata-0.3.6.pkg` | Removes only `/Applications/myleaf.app` |
+| **Full uninstall** | `myleaf-uninstaller-0.3.6.pkg` | Removes the app **and** all per-user data, tools, logs, and caches |
 
-> **First launch**: The app will automatically detect available LaTeX engines. If none are found, you can install Tectonic with one click in Settings (~25MB download).
+> Release builds are ad-hoc signed (Hardened Runtime, no paid Developer ID). If macOS blocks a manual DMG/PKG install, right-click and choose **Open**.
 
-> **Gatekeeper note**: Release builds are ad-hoc signed (no paid Developer ID). If macOS blocks the installer or app, right-click it and choose **Open**. Installing with the Homebrew Cask below avoids the prompt, because the cask removes the quarantine flag automatically.
+### Data & Cache Paths
 
-> **Mode 3** keeps recent-project history, the auto-save setting, downloaded tools, and build logs, so reinstalling restores your setup.
+| What | Path | Preserved on upgrade |
+| --- | --- | :---: |
+| Application | `/Applications/myleaf.app` | Replaced |
+| Managed tools (Tectonic / Pandoc) | `~/Library/Application Support/myleaf` | Yes |
+| Tectonic package cache | `~/Library/Caches/Tectonic`, `~/.cache/Tectonic` | Yes |
+| Incremental build cache | `~/Library/Caches/myleaf/builds` | Yes |
+| PDF preview cache (max 3 unpinned) | `~/Library/Caches/myleaf/pdfs` | Yes |
+| Build, memory & launch logs | `~/Library/Logs/myleaf` | Yes |
+| Preferences & recent projects | `~/Library/Preferences/com.65zlui.myleaf.plist` | Yes |
+| Assistant API key | macOS Keychain (`com.65zlui.myleaf`) | Yes |
 
-### Manual commands
-
-```bash
-# Mode 2 — full uninstall
-sudo rm -rf /Applications/myleaf.app
-rm -rf ~/Library/Application\ Support/myleaf \
-       ~/Library/Logs/myleaf \
-       ~/Library/Caches/Tectonic \
-       ~/Library/Caches/com.65zlui.myleaf \
-       ~/Library/Caches/myleaf \
-       ~/Library/HTTPStorages/com.65zlui.myleaf \
-       ~/Library/Preferences/com.65zlui.myleaf.plist \
-       ~/Library/Saved\ Application\ State/com.65zlui.myleaf.savedState \
-       ~/Library/Containers/com.65zlui.myleaf
-sudo pkgutil --forget com.65zlui.myleaf
-
-# Mode 3 — keep data (only the app is removed)
-sudo rm -rf /Applications/myleaf.app
-sudo pkgutil --forget com.65zlui.myleaf
-```
-
-### Build from Source
-
-```bash
-git clone https://github.com/65zlui/myleaf.git
-cd myleaf
-open myleaf.xcodeproj
-```
-
-Select the `myleaf` scheme in Xcode, press Cmd+R to run, or choose Product > Archive for a release build.
-
-### Package a Release
-
-```bash
-./scripts/package-app.sh
-```
-
-Builds a universal (`arm64` + `x86_64`) binary, ad-hoc signs it with the hardened runtime, and writes:
-
-- `dist/myleaf-0.3.6.pkg` — installer (installs to `/Applications`)
-- `dist/myleaf-uninstaller-0.3.6.pkg` — full uninstall (app + data)
-- `dist/myleaf-uninstaller-keepdata-0.3.6.pkg` — uninstall the app, keep user data
-- `dist/myleaf-0.3.6.dmg` — drag-to-Applications image (includes both uninstallers)
-- `dist/myleaf-0.3.6.zip`
-- `dist/SHA256SUMS.txt`
-
-Releases are also automated: push a `v*` tag and
-`.github/workflows/release.yml` builds the same assets on a macOS runner and
-publishes the GitHub Release (no local GitHub login required).
+Your `.tex` project files and system TeX/Pandoc installations are never removed.
 
 ---
 
-## Usage Guide
+## Keyboard Shortcuts
 
-### Keyboard Shortcuts
-
-| Action | Shortcut |
-|--------|----------|
-| New Document | Cmd+N |
-| New from Template | Cmd+Shift+N |
-| Open File | Cmd+O |
-| Save | Cmd+S |
-| Save As | Cmd+Shift+S |
-| Compile | Cmd+B |
-| Find in Editor | Cmd+F |
-| Find in PDF | Cmd+Shift+F |
-| Export PDF | Cmd+E |
-| Export Word | Cmd+Shift+E |
-| Settings | Cmd+, |
-
-### Workflow
-
-1. **Create a document**: Use the welcome screen to start blank or pick a template
-2. **Edit LaTeX**: Write your content in the editor with automatic syntax highlighting
-3. **Compile & preview**: Press Cmd+B to compile — the PDF renders instantly on the right
-4. **Export**: Use the Export menu in the toolbar for PDF or Word output
-5. **Manage references**: Click the BibTeX button to import `.bib` files and insert citations
-
----
-
-## Technology Stack
-
-| Layer | Technology |
-|-------|-----------|
-| UI Framework | SwiftUI + AppKit (NSViewRepresentable) |
-| Architecture | MVVM + Service Layer |
-| State Management | `@Observable` (iOS 17+) |
-| PDF Rendering | PDFKit |
-| Text Editor | NSTextView with regex syntax highlighting |
-| LaTeX Engine | Tectonic / pdfLaTeX |
-| Word Export | Pandoc (LaTeX to DOCX) |
-| Process Management | `Process` with log-file redirection and timeouts |
-| Persistence | UserDefaults (project history) |
-| Diagnostics | `task_info(TASK_VM_INFO)` sampling + JSONL memory logs |
-
-### Dependencies
-
-**Compile-time**: None (uses only Apple frameworks: Foundation, SwiftUI, PDFKit, AppKit)
-
-**Runtime**:
-- Tectonic (optional, auto-installable)
-- pdfLaTeX (optional, requires system MacTeX installation)
-- Pandoc (optional, auto-installable)
+| Action | Shortcut | Action | Shortcut |
+| --- | --- | --- | --- |
+| New Tab | `⌘T` | Compile | `⌘B` |
+| New Document | `⌘N` | Build Log | `⌘⇧L` |
+| New from Template | `⌘⇧N` | Find in Editor | `⌘F` |
+| Open `.tex` | `⌘O` | Find in PDF | `⌘⇧F` |
+| Open PDF (Reader) | `⌘⇧O` | Export PDF | `⌘E` |
+| Save / Save As | `⌘S` / `⌘⇧S` | Export Word | `⌘⇧E` |
+| Close / Reopen Tab | `⌘W` / `⌘⇧T` | Next / Prev Tab | `⌃Tab` / `⌃⇧Tab` |
+| Select Tab 1–8 / Last | `⌘1`–`⌘8` / `⌘9` | Settings | `⌘,` |
 
 ---
 
 ## Project Structure
 
-```
+```text
 myleaf/
-├── myleaf/                     # Main application
-│   ├── Models/                 # Data models
-│   ├── ViewModels/             # State management (EditorViewModel)
-│   ├── Views/                  # SwiftUI views
-│   ├── Services/               # Business logic services
-│   ├── Utils/                  # Utility classes
-│   └── Resources/Templates/    # 19 LaTeX templates
-├── myleafTests/                # Unit + compilation integration tests
-├── myleafUITests/              # UI tests
-├── scripts/                    # Release packaging script
-└── myleaf.xcodeproj            # Xcode project
+├── myleaf/
+│   ├── ContentView.swift
+│   ├── myleafApp.swift
+│   ├── Models/                  # LaTeXDocument, Template, BibTeXEntry, CompilationRecord
+│   ├── ViewModels/              # WorkspaceModel, EditorViewModel
+│   ├── Views/                   # SwiftUI views, PlatformColors, PlatformSplitView, adapters
+│   ├── Services/                # LaTeXCompiler, ExportService, TemplateManager, ToolManager,
+│   │   │                        # TectonicInstaller, UpdateChecker, ProjectHistoryManager,
+│   │   │                        # BibTeXParser, FileDialogService
+│   │   └── Assistant/           # AssistantBackend, AssistantSettings, DeepSeekAPIBackend,
+│   │                            # PiCLIBackend, HoverLookupService, LiteratureAssistantModel
+│   ├── Utils/                   # AppPaths, KeyValueStore, KeychainStore, PlatformServices,
+│   │                            # LaTeXTokenizer, LaTeXSyntaxHighlighter, TemplatePackCrypto,
+│   │                            # PDFCache, BuildLogStore, MemoryMonitor, LaunchMetrics,
+│   │                            # InstallationChecker, AntiDebug
+│   └── Resources/Templates/     # templates.mlpack (AES-256-GCM encrypted template bundle)
+├── myleafTests/                 # Unit, compiler, decoupling, regression & memory tests
+├── myleafUITests/               # UI tests
+├── scripts/
+│   ├── package-app.sh           # Universal build, ad-hoc sign, DMG / ZIP / PKG packaging
+│   ├── pack-templates.swift     # Packs plaintext templates into templates.mlpack
+│   └── pkg/                     # Installer & uninstaller scripts
+├── Casks/myleaf.rb              # Homebrew Cask formula
+└── .github/workflows/           # Automated v* tag GitHub Release workflow
 ```
 
 ---
 
-## Testing
+## Development
+
+### Build & Run
 
 ```bash
-xcodebuild -scheme myleafTests -configuration Debug test
+git clone https://github.com/65zlui/Myleaf.git
+cd Myleaf
+open myleaf.xcodeproj
 ```
 
-The suite covers:
-- Template loading and categorization
-- BibTeX file parsing
-- Project history management
-- Document model validation
-- LaTeX compilation end-to-end (skipped automatically when no TeX engine is installed)
-- View-model compile state and PDF preview wiring
-- Build-log persistence
+### Run Tests
 
-See [DEBUGGING.md](DEBUGGING.md) for the full record of how each bug was located, fixed, and verified.
+```bash
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+  xcodebuild -scheme myleafTests -configuration Debug \
+  -destination 'platform=macOS,arch=arm64' test
+```
+
+The test suite covers templates (`templates.mlpack` decryption), BibTeX parsing, workspace/tab restoration, PDF search, decoupling abstractions, bug regressions, memory jitter/tail-log reading, update checking, and end-to-end LaTeX compilation.
+
+### Repack Templates
+
+Plaintext templates (`myleaf/Resources/Templates/templates.json` and `*/*.tex`) are gitignored locally. After editing local template files, regenerate the encrypted bundle:
+
+```bash
+swift scripts/pack-templates.swift
+```
+
+### Release Packaging
+
+```bash
+./scripts/package-app.sh
+```
+
+Builds a universal (`arm64` + `x86_64`) Hardened Runtime bundle and writes `myleaf-<version>.{dmg,zip,pkg}`, both uninstaller packages, and `SHA256SUMS.txt` under `dist/`. Pushing a `v*` tag triggers the same pipeline on GitHub Actions (`macos-15`) and publishes the GitHub Release.
 
 ---
 
 ## License
 
-[MIT License](LICENSE)
-
----
-
-## Author
-
-**Zhang Rui** — [65zlui](https://github.com/65zlui)
-
----
-
-*Making LaTeX writing simpler.*
+[MIT License](LICENSE) · Author: **Zhang Rui** ([65zlui](https://github.com/65zlui))
