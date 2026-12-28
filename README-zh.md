@@ -1,8 +1,10 @@
 # myleaf
 
+[English](README.md) | **简体中文**
+
 > 轻量、极速的原生 macOS LaTeX 编辑器与 PDF 阅读工作台。
 
-[English](README.md) · [Releases](https://github.com/65zlui/Myleaf/releases) · [调试记录](DEBUGGING.md)
+[Releases](https://github.com/65zlui/Myleaf/releases) · [调试记录](DEBUGGING.md)
 
 ![version](https://img.shields.io/badge/version-v0.3.6-brightgreen)
 ![macOS](https://img.shields.io/badge/platform-macOS_14+-blue)
