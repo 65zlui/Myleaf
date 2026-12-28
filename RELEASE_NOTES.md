@@ -1,3 +1,37 @@
+# myleaf 0.3.6
+
+**Memory footprint improvements and encrypted template packaging.**
+
+## Highlights
+
+### Memory optimizations
+- Released PDFKit's decoded page tile cache immediately when switching or closing
+  tabs (`pdfView.document = nil` in `dismantleNSView`), and asked the allocator
+  to return freed heap pages (`malloc_zone_pressure_relief`) after closing PDF
+  reader views or tabs.
+- Wrapped syntax-highlighting passes in `autoreleasepool` and replaced the
+  retained viewport snippet string with a lightweight hash/length pair.
+- Updated `LaTeXCompiler.readLog` to read only the trailing 200 KB of build logs
+  on valid UTF-8 boundaries, avoiding full-file allocations on verbose logs.
+- Tightened the PDF hover explanation cache cap from 100 to 50 entries and
+  released capacity when clearing.
+
+### Template packaging
+- Packed all 19 built-in LaTeX templates into a single AES-256-GCM encrypted
+  `templates.mlpack` bundle (`TemplatePackCrypto`) loaded directly by
+  `TemplateManager`.
+- Added `scripts/pack-templates.swift` and stopped bundling plaintext `.tex`
+  template files in the repository or release artifacts.
+
+## Packages
+
+- `myleaf-0.3.6.pkg` — installer (recommended)
+- `myleaf-0.3.6.dmg` — drag-to-Applications image (includes uninstallers)
+- `myleaf-0.3.6.zip`
+- `myleaf-uninstaller-0.3.6.pkg` / `myleaf-uninstaller-keepdata-0.3.6.pkg`
+
+---
+
 # myleaf 0.3.5
 
 **Faster LaTeX compilation, memory jitter monitoring, bug fixes, and cross-platform decoupling.**
