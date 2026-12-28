@@ -19,13 +19,13 @@ struct TemplateTests {
 
     @Test func templateFileAccess() {
         let templatesDir = TemplateManager().templatesDir
-        let jsonURL = templatesDir.appendingPathComponent("templates.json")
+        let packURL = templatesDir.appendingPathComponent(TemplatePackCrypto.fileName)
         let dirExists = FileManager.default.fileExists(atPath: templatesDir.path)
-        let jsonExists = FileManager.default.fileExists(atPath: jsonURL.path)
-        let dataSize = (try? Data(contentsOf: jsonURL))?.count ?? 0
+        let packExists = FileManager.default.fileExists(atPath: packURL.path)
+        let dataSize = (try? Data(contentsOf: packURL))?.count ?? 0
         #expect(dirExists)
-        #expect(jsonExists)
-        #expect(dataSize > 0, "JSON data size: \(dataSize)")
+        #expect(packExists)
+        #expect(dataSize > 0, "Pack data size: \(dataSize)")
     }
 
     @Test func totalTemplateCount() {

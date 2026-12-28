@@ -10,6 +10,14 @@ private struct TemplateMetadata: Decodable {
     let file: String
 }
 
+private struct PackedTemplateRecord: Decodable {
+    let id: String
+    let name: String
+    let subtitle: String
+    let category: String
+    let content: String
+}
+
 // MARK: - TemplateManager
 
 final class TemplateManager {
@@ -24,20 +32,20 @@ final class TemplateManager {
 
     var templatesDir: URL { templatesBaseURL }
 
-    /// All templates loaded from bundle resources.
+    /// All templates loaded from the encrypted pack (or plaintext manifest in local dev fallback).
     private(set) var allTemplates: [Template] = []
 
     internal init() {
-        // When running from source (unit tests or an Xcode build on the
-        // developer's machine) prefer the source directory so template edits
-        // are picked up without rebuilding. Otherwise (shipped .app) read the
-        // flattened copies in Contents/Resources.
         let sourceURL = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()   // Services/
             .deletingLastPathComponent()   // myleaf/
             .appendingPathComponent("Resources/Templates", isDirectory: true)
 
-        if FileManager.default.fileExists(atPath: sourceURL.appendingPathComponent("templates.json").path) {
+        let fm = FileManager.default
+        let sourcePack = sourceURL.appendingPathComponent(TemplatePackCrypto.fileName)
+        let sourceManifest = sourceURL.appendingPathComponent("templates.json")
+
+        if fm.fileExists(atPath: sourcePack.path) || fm.fileExists(atPath: sourceManifest.path) {
             isDevelopmentMode = true
             templatesBaseURL = sourceURL
         } else {
@@ -54,21 +62,39 @@ final class TemplateManager {
     // MARK: - Loading
 
     private func loadTemplates() -> [Template] {
-        let jsonURL = templatesBaseURL.appendingPathComponent("templates.json")
+        let packURL = templatesBaseURL.appendingPathComponent(TemplatePackCrypto.fileName)
+        if let packed = loadFromEncryptedPack(at: packURL), !packed.isEmpty {
+            return packed
+        }
+        return loadFromPlaintextManifest()
+    }
 
-        // Try to load JSON data
-        let jsonData: Data
-        do {
-            jsonData = try Data(contentsOf: jsonURL)
-        } catch {
-            return []
+    private func loadFromEncryptedPack(at url: URL) -> [Template]? {
+        guard let data = try? Data(contentsOf: url),
+              let plaintext = try? TemplatePackCrypto.decrypt(data),
+              let records = try? JSONDecoder().decode([PackedTemplateRecord].self, from: plaintext) else {
+            return nil
         }
 
-        // Decode manifest
-        let manifest: TemplateManifest
-        do {
-            manifest = try JSONDecoder().decode(TemplateManifest.self, from: jsonData)
-        } catch {
+        return records.compactMap { record in
+            guard let category = TemplateCategory(rawValue: record.category) else {
+                return nil
+            }
+            return Template(
+                id: record.id,
+                name: record.name,
+                subtitle: record.subtitle,
+                category: category,
+                content: record.content
+            )
+        }
+    }
+
+    private func loadFromPlaintextManifest() -> [Template] {
+        let jsonURL = templatesBaseURL.appendingPathComponent("templates.json")
+
+        guard let jsonData = try? Data(contentsOf: jsonURL),
+              let manifest = try? JSONDecoder().decode(TemplateManifest.self, from: jsonData) else {
             return []
         }
 
@@ -76,30 +102,23 @@ final class TemplateManager {
         for meta in manifest.templates {
             let fileURL: URL
             if isDevelopmentMode {
-                // Dev mode: files are in Templates/subdir/file.tex
                 fileURL = templatesBaseURL.appendingPathComponent(meta.file)
             } else {
-                // Production mode: files are at bundle root as file.tex (strip directory)
                 let fileName = (meta.file as NSString).lastPathComponent
                 fileURL = templatesBaseURL.appendingPathComponent(fileName)
             }
 
-            guard let category = TemplateCategory(rawValue: meta.category) else {
+            guard let category = TemplateCategory(rawValue: meta.category),
+                  let content = try? String(contentsOf: fileURL, encoding: .utf8) else {
                 continue
             }
-            do {
-                let content = try String(contentsOf: fileURL, encoding: .utf8)
-                let template = Template(
-                    id: meta.id,
-                    name: meta.name,
-                    subtitle: meta.subtitle,
-                    category: category,
-                    content: content
-                )
-                templates.append(template)
-            } catch {
-                continue
-            }
+            templates.append(Template(
+                id: meta.id,
+                name: meta.name,
+                subtitle: meta.subtitle,
+                category: category,
+                content: content
+            ))
         }
         return templates
     }

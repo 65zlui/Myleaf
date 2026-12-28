@@ -14,3 +14,7 @@ DerivedData/
 
 # Local tooling
 .swiftpm/
+
+# Plaintext templates (packed into templates.mlpack via scripts/pack-templates.swift)
+myleaf/Resources/Templates/templates.json
+myleaf/Resources/Templates/*/*.tex
