@@ -422,7 +422,7 @@ final class LaTeXCompiler: LaTeXCompiling {
             workingDirectory: workingDirectory,
             logURL: engineLogURL
         )
-        var engineLog = readLog(at: engineLogURL)
+        var engineLog = Self.readLog(at: engineLogURL)
 
         // Fast-path retry: if Tectonic's offline `--only-cached` pass failed because
         // a package/bundle resource is not yet cached locally, retry once online.
@@ -441,7 +441,7 @@ final class LaTeXCompiler: LaTeXCompiling {
                 workingDirectory: workingDirectory,
                 logURL: engineLogURL
             )
-            engineLog = readLog(at: engineLogURL)
+            engineLog = Self.readLog(at: engineLogURL)
         }
         let engineDuration = Date().timeIntervalSince(engineStart)
 
@@ -745,17 +745,40 @@ final class LaTeXCompiler: LaTeXCompiling {
         }
     }
 
-    private func readLog(at url: URL) -> String {
-        guard let data = try? Data(contentsOf: url),
-              let text = String(data: data, encoding: .utf8) else {
+    /// Reads at most the trailing `maxBytes` of a build log file so huge LaTeX
+    /// logs never allocate multi-megabyte transient buffers in RAM.
+    static func readLog(at url: URL, maxBytes: Int = 200_000) -> String {
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
             return ""
         }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Keep the error panel responsive with enormous logs.
-        let limit = 200_000
-        if trimmed.count > limit {
-            return String(trimmed.suffix(limit))
+        defer { try? handle.close() }
+
+        let fileSize = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64) ?? 0
+        var didTruncate = false
+        let data: Data
+        if fileSize > UInt64(maxBytes) {
+            let offset = fileSize - UInt64(maxBytes)
+            do {
+                try handle.seek(toOffset: offset)
+                data = try handle.readToEnd() ?? Data()
+                didTruncate = true
+            } catch {
+                return ""
+            }
+        } else {
+            data = (try? handle.readToEnd()) ?? Data()
         }
-        return trimmed
+
+        // Decoding from an arbitrary byte offset may start mid-UTF-8 sequence;
+        // drop leading continuation bytes so valid UTF-8 decoding succeeds cleanly.
+        let slice: Data
+        if didTruncate, let validStart = data.firstIndex(where: { ($0 & 0xC0) != 0x80 }) {
+            slice = data.suffix(from: validStart)
+        } else {
+            slice = data
+        }
+
+        let text = String(decoding: slice, as: UTF8.self)
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

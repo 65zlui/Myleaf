@@ -55,4 +55,20 @@ struct MemoryPressureTests {
         #expect(viewModel.pdfSearch.matchCount == 0)
         #expect(viewModel.compilationHistory.isEmpty)
     }
+
+    @Test func readLogReadsOnlyTailOnValidUTF8Boundary() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("myleaf-log-tail-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let logURL = dir.appendingPathComponent("big.log")
+        let content = String(repeating: "日志行-", count: 200) + "FINAL_ERROR"
+        try content.write(to: logURL, atomically: true, encoding: .utf8)
+
+        let tail = LaTeXCompiler.readLog(at: logURL, maxBytes: 100)
+        #expect(tail.hasSuffix("FINAL_ERROR"))
+        #expect(tail.utf8.count <= 100)
+        #expect(!tail.contains("\u{FFFD}"))
+    }
 }

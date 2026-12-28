@@ -112,7 +112,8 @@ struct LaTeXEditorView: NSViewRepresentable {
         private var highlightTask: Task<Void, Never>?
         private var boundsObserver: NSObjectProtocol?
         private var lastHighlightRange: NSRange?
-        private var lastHighlightSnippet: String?
+        private var lastHighlightSnippetHash: Int?
+        private var lastHighlightSnippetLength: Int?
         private var lastHighlightIsDark: Bool?
         private var lastHighlightFontSize: CGFloat?
 
@@ -144,7 +145,8 @@ struct LaTeXEditorView: NSViewRepresentable {
 
         private func invalidateHighlightCache() {
             lastHighlightRange = nil
-            lastHighlightSnippet = nil
+            lastHighlightSnippetHash = nil
+            lastHighlightSnippetLength = nil
             lastHighlightIsDark = nil
             lastHighlightFontSize = nil
         }
@@ -231,59 +233,65 @@ struct LaTeXEditorView: NSViewRepresentable {
 
             let isDark = textView.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let baseFont = NSFont.monospacedSystemFont(ofSize: parent.fontSize, weight: .regular)
-            let snippet = text.substring(with: targetRange)
+            autoreleasepool {
+                let snippet = text.substring(with: targetRange)
+                let snippetHash = snippet.hashValue
+                let snippetLength = snippet.utf16.count
 
-            // Skip regex tokenization and NSAttributedString churn when scrolling
-            // stays inside the exact same unchanged paragraph and theme.
-            if lastHighlightRange == targetRange,
-               lastHighlightSnippet == snippet,
-               lastHighlightIsDark == isDark,
-               lastHighlightFontSize == parent.fontSize {
-                return
-            }
-            lastHighlightRange = targetRange
-            lastHighlightSnippet = snippet
-            lastHighlightIsDark = isDark
-            lastHighlightFontSize = parent.fontSize
-
-            let highlighter = LaTeXSyntaxHighlighter(font: baseFont, isDark: isDark)
-
-            let selectedRange = textView.selectedRange()
-            let attributed = highlighter.highlightedString(from: snippet)
-            let attributedRange = NSRange(location: 0, length: attributed.length)
-
-            storage.beginEditing()
-
-            // 1. Reset foreground color and the base font only on the visible
-            //    range we are about to recolor.
-            storage.removeAttribute(.foregroundColor, range: targetRange)
-            storage.addAttribute(.font, value: baseFont, range: targetRange)
-
-            // 2. Apply foregroundColor from the highlighted snippet.
-            attributed.enumerateAttribute(.foregroundColor, in: attributedRange, options: []) { value, range, _ in
-                if let color = value {
-                    let adjusted = NSRange(location: targetRange.location + range.location, length: range.length)
-                    storage.addAttribute(.foregroundColor, value: color, range: adjusted)
+                // Skip regex tokenization and NSAttributedString churn when scrolling
+                // stays inside the exact same unchanged paragraph and theme.
+                if lastHighlightRange == targetRange,
+                   lastHighlightSnippetHash == snippetHash,
+                   lastHighlightSnippetLength == snippetLength,
+                   lastHighlightIsDark == isDark,
+                   lastHighlightFontSize == parent.fontSize {
+                    return
                 }
+                lastHighlightRange = targetRange
+                lastHighlightSnippetHash = snippetHash
+                lastHighlightSnippetLength = snippetLength
+                lastHighlightIsDark = isDark
+                lastHighlightFontSize = parent.fontSize
+
+                let highlighter = LaTeXSyntaxHighlighter(font: baseFont, isDark: isDark)
+
+                let selectedRange = textView.selectedRange()
+                let attributed = highlighter.highlightedString(from: snippet)
+                let attributedRange = NSRange(location: 0, length: attributed.length)
+
+                storage.beginEditing()
+
+                // 1. Reset foreground color and the base font only on the visible
+                //    range we are about to recolor.
+                storage.removeAttribute(.foregroundColor, range: targetRange)
+                storage.addAttribute(.font, value: baseFont, range: targetRange)
+
+                // 2. Apply foregroundColor from the highlighted snippet.
+                attributed.enumerateAttribute(.foregroundColor, in: attributedRange, options: []) { value, range, _ in
+                    if let color = value {
+                        let adjusted = NSRange(location: targetRange.location + range.location, length: range.length)
+                        storage.addAttribute(.foregroundColor, value: color, range: adjusted)
+                    }
+                }
+
+                // 3. Apply bold font where it differs from the base monospaced font.
+                attributed.enumerateAttribute(.font, in: attributedRange, options: []) { value, range, _ in
+                    guard let attrFont = value as? NSFont, !attrFont.isEqual(baseFont) else { return }
+                    let adjusted = NSRange(location: targetRange.location + range.location, length: range.length)
+                    storage.addAttribute(.font, value: attrFont, range: adjusted)
+                }
+
+                storage.endEditing()
+
+                // Keep newly typed text in the neutral base style; it is recolored
+                // on the next keystroke anyway.
+                textView.typingAttributes = [
+                    .font: baseFont,
+                    .foregroundColor: LaTeXTokenType.text.color(isDark: isDark)
+                ]
+
+                textView.setSelectedRange(selectedRange)
             }
-
-            // 3. Apply bold font where it differs from the base monospaced font.
-            attributed.enumerateAttribute(.font, in: attributedRange, options: []) { value, range, _ in
-                guard let attrFont = value as? NSFont, !attrFont.isEqual(baseFont) else { return }
-                let adjusted = NSRange(location: targetRange.location + range.location, length: range.length)
-                storage.addAttribute(.font, value: attrFont, range: adjusted)
-            }
-
-            storage.endEditing()
-
-            // Keep newly typed text in the neutral base style; it is recolored
-            // on the next keystroke anyway.
-            textView.typingAttributes = [
-                .font: baseFont,
-                .foregroundColor: LaTeXTokenType.text.color(isDark: isDark)
-            ]
-
-            textView.setSelectedRange(selectedRange)
         }
 
         /// Returns the visible glyph range expanded to its paragraph (capped at

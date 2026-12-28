@@ -50,6 +50,10 @@ struct PDFPreviewView: NSViewRepresentable {
     static func dismantleNSView(_ pdfView: PDFView, coordinator: Coordinator) {
         coordinator.resetHover()
         coordinator.searchState?.detach(from: pdfView)
+        // Release PDFKit's decoded page tile caches immediately on tab switch/close.
+        pdfView.highlightedSelections = nil
+        pdfView.setCurrentSelection(nil, animate: false)
+        pdfView.document = nil
     }
 
     /// Debounces mouse movement into sentence-level hover contexts.

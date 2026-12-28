@@ -177,6 +177,14 @@ final class MemoryMonitor {
         )
     }
 
+    /// Asks the system allocator to return unused freed pages after releasing
+    /// large buffers (e.g. closing a PDF reader or document tab).
+    nonisolated static func releaseTransientMemory() {
+        DispatchQueue.global(qos: .utility).async {
+            _ = malloc_zone_pressure_relief(nil, 0)
+        }
+    }
+
     /// Takes a reading immediately (used by the Diagnostics panel and tests).
     func sampleNow() {
         apply(Self.capture())

@@ -186,11 +186,15 @@ final class EditorViewModel: Identifiable {
         hoverTask?.cancel()
         hoverTask = nil
         literatureAssistant.cancel()
+        pdfDocument = nil
+        readerPDFDocument = nil
+        hoverCache.removeAll(keepingCapacity: false)
         setPDFCacheURL(nil)
         if let memoryPressureObserver {
             NotificationCenter.default.removeObserver(memoryPressureObserver)
             self.memoryPressureObserver = nil
         }
+        MemoryMonitor.releaseTransientMemory()
     }
 
     /// Frees non-essential caches when the system reports memory pressure.
@@ -425,6 +429,7 @@ final class EditorViewModel: Identifiable {
             showWelcome = true
         }
         returnsToWelcomeOnClosePDF = false
+        MemoryMonitor.releaseTransientMemory()
     }
 
     func saveDocument() {
@@ -750,8 +755,8 @@ final class EditorViewModel: Identifiable {
             do {
                 let result = try await service.explain(context)
                 guard !Task.isCancelled, let self else { return }
-                if self.hoverCache.count >= 100 {
-                    self.hoverCache.removeAll(keepingCapacity: true)
+                if self.hoverCache.count >= 50 {
+                    self.hoverCache.removeAll(keepingCapacity: false)
                 }
                 self.hoverCache[cacheKey] = result
                 self.hoverExplanation = result
