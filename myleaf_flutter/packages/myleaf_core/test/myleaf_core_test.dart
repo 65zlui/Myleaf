@@ -77,6 +77,41 @@ Line 3}
     });
   });
 
+  group('LaTeXPreflight', () {
+    test('rewrites babel bidi=basic to bidi=default for Tectonic', () {
+      const source = r'''
+\documentclass{article}
+\usepackage[english, bidi=basic]{babel}
+\begin{document}Hello\end{document}
+''';
+      final result = LaTeXPreflight.prepareForTectonic(source);
+      expect(result.didRewrite, isTrue);
+      expect(result.source, contains('bidi=default'));
+      expect(result.source, isNot(contains('bidi=basic')));
+      expect(result.formatLogHeader(), contains('bidi=basic -> bidi=default'));
+    });
+
+    test('preserves commented lines and \\ifLuaTeX guarded blocks', () {
+      const source = r'''
+% \usepackage[bidi=basic, english]{babel}
+\ifLuaTeX
+  \usepackage[bidi=basic, english]{babel}
+\else
+  \usepackage[bidi=default, english]{babel}
+\fi
+''';
+      final result = LaTeXPreflight.prepareForTectonic(source);
+      expect(result.didRewrite, isFalse);
+      expect(result.source, source);
+    });
+
+    test('warns on LuaLaTeX-only packages outside comments', () {
+      const source = r'\usepackage{luacode}';
+      final result = LaTeXPreflight.prepareForTectonic(source);
+      expect(result.notes.single, contains('luacode'));
+    });
+  });
+
   group('TemplatePackCrypto', () {
     test('decrypts Swift-packed templates.mlpack with all 19 templates', () async {
       final packFile = File('../../apps/myleaf_app/assets/templates.mlpack');

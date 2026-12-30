@@ -1,12 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/assistant/assistant_controller.dart';
-import '../features/assistant/assistant_settings_dialog.dart';
 import '../features/assistant/hover_explanation_card.dart';
 import '../features/editor/latex_editor_pane.dart';
 import '../features/pdf_reader/pdf_preview_pane.dart';
+import '../features/settings/app_settings_controller.dart';
+import '../features/settings/settings_dialog.dart';
 import '../features/workspace/compile_output_pane.dart';
 import '../features/workspace/tex_file_service.dart';
 import '../features/workspace/workspace_controller.dart';
@@ -33,6 +36,52 @@ class ResponsiveShell extends ConsumerStatefulWidget {
 class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
   int _mobileIndex = 0;
   double _splitFraction = 0.56;
+  Timer? _autoSaveTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _autoSaveTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _runAutoSaveTick(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _autoSaveTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _runAutoSaveTick() async {
+    if (!mounted) return;
+    if (!ref.read(appSettingsProvider).autoSaveEnabled) return;
+    final workspace = ref.read(workspaceProvider);
+    final controller = ref.read(workspaceProvider.notifier);
+    for (final tab in workspace.tabs) {
+      final path = tab.document.filePath;
+      if (!tab.isDirty || path == null || path.isEmpty) continue;
+      final content = tab.document.sourceText;
+      try {
+        final saved = await TexFileService.save(
+          content: content,
+          suggestedName: tab.title,
+          encoding: tab.document.encoding,
+          existingPath: path,
+        );
+        if (saved != null) {
+          controller.markSaved(
+            tab.id,
+            savedText: content,
+            filePath: saved.path,
+            title: saved.name,
+          );
+        }
+      } catch (_) {
+        // Silent best-effort auto-save; manual save surfaces errors.
+      }
+    }
+  }
 
   Widget _buildEditor(EditorTabState active, WorkspaceController controller) {
     return LaTeXEditorPane(
@@ -186,6 +235,10 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
             controller.newTab,
         const SingleActivator(LogicalKeyboardKey.keyT, meta: true, shift: true):
             controller.reopenClosedTab,
+        const SingleActivator(LogicalKeyboardKey.comma, meta: true): () =>
+            showSettingsDialog(context),
+        const SingleActivator(LogicalKeyboardKey.comma, control: true): () =>
+            showSettingsDialog(context),
       },
       child: Focus(
         autofocus: true,
@@ -369,7 +422,7 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
                       const Text('Select a passage in the PDF tab to translate & explain.'),
                       const SizedBox(height: 12),
                       FilledButton.tonalIcon(
-                        onPressed: () => showAssistantSettingsDialog(context),
+                        onPressed: () => showSettingsDialog(context, initialTab: 3),
                         icon: const Icon(Icons.settings_outlined, size: 16),
                         label: const Text('Assistant Settings'),
                       ),

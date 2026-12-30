@@ -33,28 +33,34 @@ class RemoteLaTeXCompiler implements LaTeXCompiler {
     TextFileEncoding encoding = TextFileEncoding.utf8,
   }) async {
     final stopwatch = Stopwatch()..start();
+    final preflight = LaTeXPreflight.prepareForTectonic(source);
+    final preflightHeader = preflight.formatLogHeader();
     try {
       final response = await _client.post(
         endpoint.resolve('/compile'),
         headers: {'content-type': 'application/json'},
         body: jsonEncode({
-          'source': source,
+          'source': preflight.source,
           'encoding': encoding.name,
         }),
       );
       if (response.statusCode == 200) {
         return CompilationResult.success(
           pdfBytes: response.bodyBytes,
-          log: '',
+          log: preflightHeader,
           timings: CompilationTimings(
             engine: stopwatch.elapsed,
             total: stopwatch.elapsed,
           ),
         );
       }
+      final body = response.body;
+      final fullLog = preflightHeader.isEmpty
+          ? body
+          : (body.isEmpty ? preflightHeader : '$preflightHeader\n\n$body');
       return CompilationResult.failure(
         errorMessage: 'Remote compile failed (HTTP ${response.statusCode})',
-        log: response.body,
+        log: fullLog,
         timings: CompilationTimings(
           engine: stopwatch.elapsed,
           total: stopwatch.elapsed,

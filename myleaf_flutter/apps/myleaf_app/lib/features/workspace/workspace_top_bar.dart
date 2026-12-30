@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../assistant/assistant_settings_dialog.dart';
 import '../bibtex/bibtex_import_dialog.dart';
+import '../settings/settings_dialog.dart';
 import '../templates/template_picker_dialog.dart';
 import 'compiler_provider.dart';
 import 'project_history_controller.dart';
@@ -233,10 +233,10 @@ class WorkspaceTopBar extends ConsumerWidget {
               onPressed: () => showBuildLogDialog(context, active.lastBuildLog!),
             ),
           IconButton(
-            icon: const Icon(Icons.auto_awesome_outlined, size: 16),
-            tooltip: 'Assistant Settings',
+            icon: const Icon(Icons.settings_outlined, size: 16),
+            tooltip: 'Settings (⌘,)',
             visualDensity: VisualDensity.compact,
-            onPressed: () => showAssistantSettingsDialog(context),
+            onPressed: () => showSettingsDialog(context),
           ),
           if (onToggleTheme != null)
             IconButton(

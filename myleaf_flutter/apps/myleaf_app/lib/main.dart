@@ -4,6 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app/responsive_shell.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Keep decoded image memory bounded (default is 100 MB / 1000 images).
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 64
+    ..maximumSizeBytes = 16 << 20;
   runApp(const ProviderScope(child: MyleafApp()));
 }
 

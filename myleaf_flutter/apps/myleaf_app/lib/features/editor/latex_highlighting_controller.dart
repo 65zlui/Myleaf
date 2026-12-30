@@ -105,14 +105,27 @@ class LaTeXHighlightingController extends TextEditingController {
   bool searchCaseSensitive = false;
   int activeMatchIndex = -1;
 
+  String? _cachedSource;
+  LaTeXSyntaxTheme? _cachedTheme;
+  TextStyle? _cachedBaseStyle;
+  String? _cachedSearchQuery;
+  bool? _cachedCaseSensitive;
+  int? _cachedActiveMatch;
+  TextSpan? _cachedSpan;
+
   LaTeXHighlightingController({
     super.text,
     this.syntaxTheme = LaTeXSyntaxTheme.light,
   });
 
+  void _invalidateCache() {
+    _cachedSpan = null;
+  }
+
   void updateTheme(LaTeXSyntaxTheme newTheme) {
     if (identical(syntaxTheme, newTheme)) return;
     syntaxTheme = newTheme;
+    _invalidateCache();
     notifyListeners();
   }
 
@@ -129,6 +142,7 @@ class LaTeXHighlightingController extends TextEditingController {
     searchQuery = query;
     searchCaseSensitive = caseSensitive;
     activeMatchIndex = activeIndex;
+    _invalidateCache();
     notifyListeners();
   }
 
@@ -169,6 +183,16 @@ class LaTeXHighlightingController extends TextEditingController {
     final source = text;
     if (source.isEmpty) {
       return TextSpan(text: '', style: baseStyle);
+    }
+
+    if (_cachedSpan != null &&
+        _cachedSource == source &&
+        identical(_cachedTheme, syntaxTheme) &&
+        _cachedBaseStyle == baseStyle &&
+        _cachedSearchQuery == searchQuery &&
+        _cachedCaseSensitive == searchCaseSensitive &&
+        _cachedActiveMatch == activeMatchIndex) {
+      return _cachedSpan!;
     }
 
     final result = LaTeXTokenizer.tokenize(source);
@@ -260,6 +284,14 @@ class LaTeXHighlightingController extends TextEditingController {
       ));
     }
 
-    return TextSpan(style: baseStyle, children: spans);
+    final built = TextSpan(style: baseStyle, children: spans);
+    _cachedSource = source;
+    _cachedTheme = syntaxTheme;
+    _cachedBaseStyle = baseStyle;
+    _cachedSearchQuery = searchQuery;
+    _cachedCaseSensitive = searchCaseSensitive;
+    _cachedActiveMatch = activeMatchIndex;
+    _cachedSpan = built;
+    return built;
   }
 }

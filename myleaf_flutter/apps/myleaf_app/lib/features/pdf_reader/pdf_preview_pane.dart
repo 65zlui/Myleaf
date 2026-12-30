@@ -57,6 +57,7 @@ class _PdfPreviewPaneState extends State<PdfPreviewPane> {
     _searcher.dispose();
     _searchController.dispose();
     _searchFocus.dispose();
+    PaintingBinding.instance.imageCache.clear();
     super.dispose();
   }
 
@@ -132,6 +133,10 @@ class _PdfPreviewPaneState extends State<PdfPreviewPane> {
 
   PdfViewerParams _viewerParams() {
     return PdfViewerParams(
+      limitRenderingCache: true,
+      maxImageBytesCachedOnMemory: 12 * 1024 * 1024, // 12 MB (default 100 MB)
+      horizontalCacheExtent: 0.0,
+      verticalCacheExtent: 0.2,
       pagePaintCallbacks: [_searcher.pageTextMatchPaintCallback],
       textSelectionParams: PdfTextSelectionParams(
         enabled: true,

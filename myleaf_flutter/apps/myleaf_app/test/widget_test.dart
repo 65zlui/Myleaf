@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myleaf_app/features/assistant/assistant_controller.dart';
 import 'package:myleaf_app/features/editor/latex_highlighting_controller.dart';
+import 'package:myleaf_app/features/settings/app_settings_controller.dart';
 import 'package:myleaf_app/features/storage/platform_stores.dart';
 import 'package:myleaf_app/features/workspace/compiler_provider.dart';
 import 'package:myleaf_app/features/workspace/project_history_controller.dart';
@@ -422,6 +423,48 @@ void main() {
     expect(restored.isPdfReaderMode, isFalse);
     expect(restored.document.sourceText, 'unsaved draft text');
     expect(restored.isDirty, isTrue);
+  });
+
+  test('AppSettingsController persists autoSaveEnabled', () async {
+    final kv = _FakeKeyValueStore();
+    final first = ProviderContainer(
+      overrides: [keyValueStoreProvider.overrideWithValue(kv)],
+    );
+    await first.read(appSettingsProvider.notifier).setAutoSaveEnabled(true);
+    expect(first.read(appSettingsProvider).autoSaveEnabled, isTrue);
+    first.dispose();
+
+    final second = ProviderContainer(
+      overrides: [keyValueStoreProvider.overrideWithValue(kv)],
+    );
+    addTearDown(second.dispose);
+    await second.read(appSettingsProvider.notifier).loadIfNeeded();
+    expect(second.read(appSettingsProvider).autoSaveEnabled, isTrue);
+  });
+
+  test('AssistantController persists hoverEnabled and piPath', () async {
+    final secrets = _FakeSecretStore();
+    final kv = _FakeKeyValueStore();
+    final first = ProviderContainer(
+      overrides: [
+        secretStoreProvider.overrideWithValue(secrets),
+        keyValueStoreProvider.overrideWithValue(kv),
+      ],
+    );
+    await first.read(assistantProvider.notifier).setHoverEnabled(false);
+    await first.read(assistantProvider.notifier).setPiPath('/opt/homebrew/bin/pi');
+    first.dispose();
+
+    final second = ProviderContainer(
+      overrides: [
+        secretStoreProvider.overrideWithValue(secrets),
+        keyValueStoreProvider.overrideWithValue(kv),
+      ],
+    );
+    addTearDown(second.dispose);
+    await second.read(assistantProvider.notifier).loadSettingsIfNeeded();
+    expect(second.read(assistantProvider).hoverEnabled, isFalse);
+    expect(second.read(assistantProvider).piPath, '/opt/homebrew/bin/pi');
   });
 }
 
