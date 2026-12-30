@@ -1,0 +1,107 @@
+name: Flutter Release (macOS & Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'flutter-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: myleaf_flutter/apps/myleaf_app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Run core tests
+        working-directory: myleaf_flutter/packages/myleaf_core
+        run: |
+          dart pub get
+          dart test
+
+      - name: Install app dependencies & run tests
+        run: |
+          flutter pub get
+          flutter test
+
+      - name: Build macOS release
+        run: flutter build macos --release
+
+      - name: Package macOS zip
+        run: |
+          cd build/macos/Build/Products/Release
+          ditto -c -k --sequesterRsrc --keepParent myleaf_app.app myleaf-flutter-macos.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: myleaf-flutter-macos
+          path: myleaf_flutter/apps/myleaf_app/build/macos/Build/Products/Release/myleaf-flutter-macos.zip
+
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: myleaf_flutter/apps/myleaf_app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Run core tests
+        working-directory: myleaf_flutter/packages/myleaf_core
+        run: |
+          dart pub get
+          dart test
+
+      - name: Install app dependencies & run tests
+        run: |
+          flutter pub get
+          flutter test
+
+      - name: Build Windows release
+        run: flutter build windows --release
+
+      - name: Package Windows zip
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "build\myleaf-flutter-windows-x64.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: myleaf-flutter-windows-x64
+          path: myleaf_flutter/apps/myleaf_app/build/myleaf-flutter-windows-x64.zip
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/flutter-v')
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Generate SHA256SUMS
+        run: |
+          cd artifacts
+          find . -type f \( -name '*.zip' -o -name '*.dmg' \) -exec sha256sum {} + > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/**/*.zip
+            artifacts/SHA256SUMS.txt
+          generate_release_notes: true
