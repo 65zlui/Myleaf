@@ -6,6 +6,7 @@ import '../bibtex/bibtex_import_dialog.dart';
 import '../settings/settings_dialog.dart';
 import '../templates/template_picker_dialog.dart';
 import 'compiler_provider.dart';
+import 'docx_export_service.dart';
 import 'project_history_controller.dart';
 import 'tex_file_service.dart';
 import 'workspace_controller.dart';
@@ -225,6 +226,41 @@ class WorkspaceTopBar extends ConsumerWidget {
               ),
             ),
           ),
+          PopupMenuButton<String>(
+            tooltip: 'Export',
+            icon: const Icon(Icons.file_upload_outlined, size: 16),
+            padding: EdgeInsets.zero,
+            onSelected: (value) {
+              if (value == 'pdf') {
+                _exportPdf(context, active);
+              } else if (value == 'docx') {
+                _exportDocx(context, active);
+              }
+            },
+            itemBuilder: (context) => [
+              PopupMenuItem<String>(
+                value: 'pdf',
+                enabled: active.hasPdf,
+                child: const Row(
+                  children: [
+                    Icon(Icons.picture_as_pdf_outlined, size: 16),
+                    SizedBox(width: 8),
+                    Text('Export PDF (.pdf)'),
+                  ],
+                ),
+              ),
+              const PopupMenuItem<String>(
+                value: 'docx',
+                child: Row(
+                  children: [
+                    Icon(Icons.description_outlined, size: 16),
+                    SizedBox(width: 8),
+                    Text('Export Word (.docx)'),
+                  ],
+                ),
+              ),
+            ],
+          ),
           if (active.lastBuildLog != null)
             IconButton(
               icon: const Icon(Icons.terminal, size: 16),
@@ -252,6 +288,51 @@ class WorkspaceTopBar extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _exportPdf(BuildContext context, EditorTabState tab) async {
+    try {
+      final saved = await TexFileService.exportPdf(
+        suggestedName: tab.title,
+        pdfPath: tab.pdfPath,
+        pdfBytes: tab.pdfBytes,
+      );
+      if (saved == null || !context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Exported ${saved.name}'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to export PDF: $e')),
+      );
+    }
+  }
+
+  Future<void> _exportDocx(BuildContext context, EditorTabState tab) async {
+    try {
+      final saved = await DocxExportService.exportDocx(
+        source: tab.document.sourceText,
+        suggestedName: tab.title,
+        encoding: tab.document.encoding,
+        documentPath: tab.document.filePath,
+      );
+      if (saved == null || !context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Exported ${saved.name}'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to export Word: $e')),
+      );
+    }
   }
 
   Future<void> _openTex(BuildContext context, WorkspaceController controller) async {

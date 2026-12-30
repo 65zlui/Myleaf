@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myleaf_app/features/assistant/assistant_controller.dart';
+import 'package:myleaf_app/features/editor/document_outline.dart';
 import 'package:myleaf_app/features/editor/latex_highlighting_controller.dart';
 import 'package:myleaf_app/features/settings/app_settings_controller.dart';
+import 'package:myleaf_app/features/settings/performance_monitor_controller.dart';
 import 'package:myleaf_app/features/storage/platform_stores.dart';
 import 'package:myleaf_app/features/workspace/compiler_provider.dart';
 import 'package:myleaf_app/features/workspace/project_history_controller.dart';
@@ -465,6 +467,81 @@ void main() {
     await second.read(assistantProvider.notifier).loadSettingsIfNeeded();
     expect(second.read(assistantProvider).hoverEnabled, isFalse);
     expect(second.read(assistantProvider).piPath, '/opt/homebrew/bin/pi');
+  });
+
+  test('LaTeXHighlightingController toggles line comments cleanly', () {
+    final controller = LaTeXHighlightingController(
+      text: '  alpha\nbeta\n\ngamma',
+    );
+    addTearDown(controller.dispose);
+
+    // Select first two lines and comment.
+    controller.selection = const TextSelection(baseOffset: 0, extentOffset: 12);
+    controller.toggleLineComments();
+    expect(controller.text, '%   alpha\n% beta\n\ngamma');
+
+    // Toggle again on the same selection to uncomment.
+    controller.toggleLineComments();
+    expect(controller.text, '  alpha\nbeta\n\ngamma');
+  });
+
+  test('parseLatexOutline extracts headings and skips comments', () {
+    const tex = r'''
+\chapter{Intro}
+% \section{Commented Out}
+\section*{Unnumbered}
+\subsection[Short]{Detailed Sub}
+''';
+    final outline = parseLatexOutline(tex);
+    expect(outline.length, 3);
+    expect(outline[0].level, 0);
+    expect(outline[0].title, 'Intro');
+    expect(outline[1].level, 1);
+    expect(outline[1].title, 'Unnumbered');
+    expect(outline[2].level, 2);
+    expect(outline[2].title, 'Detailed Sub');
+    expect(outline[2].lineNumber, 4);
+  });
+
+  test('countLatexWords counts CJK chars and English words outside comments', () {
+    const tex = r'''
+% \textbf{ignored comment words}
+\section{你好 World}
+Hello myleaf! 测试文本 2026。
+''';
+    // 你 好 World Hello myleaf 测 试 文 本 2026 = 10
+    expect(countLatexWords(tex), 10);
+  });
+
+  test('PerformanceMonitorController detects stable, jitter, and leak risk', () {
+    final t0 = DateTime(2026, 12, 31, 1, 0, 0);
+    List<PerformanceSample> makeSamples(List<int> mbList) {
+      return [
+        for (var i = 0; i < mbList.length; i++)
+          PerformanceSample(
+            timestamp: t0.add(Duration(seconds: i * 2)),
+            rssBytes: mbList[i] * 1048576,
+          ),
+      ];
+    }
+
+    final stable = PerformanceMonitorController.computeJitter(
+      makeSamples([100, 101, 100, 102, 101, 100]),
+    );
+    expect(stable.status, MemoryJitterStatus.stable);
+
+    final jitter = PerformanceMonitorController.computeJitter(
+      makeSamples([100, 112, 101, 115, 102]),
+    );
+    expect(jitter.status, MemoryJitterStatus.jittering);
+    expect(jitter.spikeCount, 2);
+
+    // 10 samples rising +2 MB every 2s => +60 MB/min => suspected leak
+    final leak = PerformanceMonitorController.computeJitter(
+      makeSamples([100, 102, 104, 106, 108, 110, 112, 114, 116, 118]),
+    );
+    expect(leak.status, MemoryJitterStatus.suspectedLeak);
+    expect(leak.driftBytesPerMinute, greaterThan(6 * 1048576));
   });
 }
 

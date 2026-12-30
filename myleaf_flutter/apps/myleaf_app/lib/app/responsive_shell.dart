@@ -9,6 +9,7 @@ import '../features/assistant/hover_explanation_card.dart';
 import '../features/editor/latex_editor_pane.dart';
 import '../features/pdf_reader/pdf_preview_pane.dart';
 import '../features/settings/app_settings_controller.dart';
+import '../features/settings/performance_monitor_controller.dart';
 import '../features/settings/settings_dialog.dart';
 import '../features/workspace/compile_output_pane.dart';
 import '../features/workspace/tex_file_service.dart';
@@ -138,6 +139,27 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
       pdfBytes: active.readerPdfBytes,
       documentName: active.readerPdfName ?? 'document.pdf',
       onCloseReader: controller.closePdfReader,
+      onExportPdf: () async {
+        try {
+          final saved = await TexFileService.exportPdf(
+            suggestedName: active.readerPdfName ?? 'document.pdf',
+            pdfPath: active.readerPdfPath,
+            pdfBytes: active.readerPdfBytes,
+          );
+          if (saved == null || !mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Exported ${saved.name}'),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        } catch (e) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Failed to export PDF: $e')),
+          );
+        }
+      },
       onInspectPassage: (ctx) {
         assistantController.inspect(ctx);
         onInspectComplete?.call();
@@ -158,6 +180,26 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
           ),
       ],
     );
+  }
+
+  Future<void> _handleCloseActiveTab(
+    EditorTabState active,
+    WorkspaceController controller,
+  ) async {
+    if (active.isPdfReaderMode) {
+      controller.closePdfReader();
+      return;
+    }
+    if (active.isDirty) {
+      final confirmed = await confirmCloseDirtyTab(context, active.title);
+      if (!confirmed) return;
+    }
+    controller.closeTab(active.id);
+  }
+
+  void _selectTabByIndex(WorkspaceState workspace, WorkspaceController controller, int index) {
+    if (index < 0 || index >= workspace.tabs.length) return;
+    controller.selectTab(workspace.tabs[index].id);
   }
 
   Future<void> _handleSave(
@@ -233,42 +275,79 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell> {
             () => _handleSave(active, controller, saveAs: true),
         const SingleActivator(LogicalKeyboardKey.keyT, meta: true):
             controller.newTab,
+        const SingleActivator(LogicalKeyboardKey.keyT, control: true):
+            controller.newTab,
         const SingleActivator(LogicalKeyboardKey.keyT, meta: true, shift: true):
             controller.reopenClosedTab,
+        const SingleActivator(LogicalKeyboardKey.keyT, control: true, shift: true):
+            controller.reopenClosedTab,
+        const SingleActivator(LogicalKeyboardKey.keyW, meta: true): () =>
+            _handleCloseActiveTab(active, controller),
+        const SingleActivator(LogicalKeyboardKey.keyW, control: true): () =>
+            _handleCloseActiveTab(active, controller),
+        const SingleActivator(LogicalKeyboardKey.digit1, meta: true): () =>
+            _selectTabByIndex(workspace, controller, 0),
+        const SingleActivator(LogicalKeyboardKey.digit2, meta: true): () =>
+            _selectTabByIndex(workspace, controller, 1),
+        const SingleActivator(LogicalKeyboardKey.digit3, meta: true): () =>
+            _selectTabByIndex(workspace, controller, 2),
+        const SingleActivator(LogicalKeyboardKey.digit4, meta: true): () =>
+            _selectTabByIndex(workspace, controller, 3),
+        const SingleActivator(LogicalKeyboardKey.digit5, meta: true): () =>
+            _selectTabByIndex(workspace, controller, 4),
+        const SingleActivator(LogicalKeyboardKey.digit6, meta: true): () =>
+            _selectTabByIndex(workspace, controller, 5),
+        const SingleActivator(LogicalKeyboardKey.digit7, meta: true): () =>
+            _selectTabByIndex(workspace, controller, 6),
+        const SingleActivator(LogicalKeyboardKey.digit8, meta: true): () =>
+            _selectTabByIndex(workspace, controller, 7),
+        const SingleActivator(LogicalKeyboardKey.digit9, meta: true): () =>
+            _selectTabByIndex(workspace, controller, workspace.tabs.length - 1),
         const SingleActivator(LogicalKeyboardKey.comma, meta: true): () =>
             showSettingsDialog(context),
         const SingleActivator(LogicalKeyboardKey.comma, control: true): () =>
             showSettingsDialog(context),
       },
-      child: Focus(
-        autofocus: true,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth;
-            if (width >= 1024) {
-              return _buildDesktopLayout(
-                width,
-                active,
-                controller,
-                assistant,
-                assistantController,
-              );
-            }
-            if (width >= 600) {
-              return _buildTabletLayout(
-                active,
-                controller,
-                assistant,
-                assistantController,
-              );
-            }
-            return _buildMobileLayout(
-              active,
-              controller,
-              assistant,
-              assistantController,
-            );
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) =>
+            ref.read(performanceMonitorProvider.notifier).recordUserActivity(),
+        onPointerMove: (_) =>
+            ref.read(performanceMonitorProvider.notifier).recordUserActivity(),
+        child: Focus(
+          autofocus: true,
+          onKeyEvent: (_, __) {
+            ref.read(performanceMonitorProvider.notifier).recordUserActivity();
+            return KeyEventResult.ignored;
           },
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              if (width >= 1024) {
+                return _buildDesktopLayout(
+                  width,
+                  active,
+                  controller,
+                  assistant,
+                  assistantController,
+                );
+              }
+              if (width >= 600) {
+                return _buildTabletLayout(
+                  active,
+                  controller,
+                  assistant,
+                  assistantController,
+                );
+              }
+              return _buildMobileLayout(
+                active,
+                controller,
+                assistant,
+                assistantController,
+              );
+            },
+          ),
         ),
       ),
     );

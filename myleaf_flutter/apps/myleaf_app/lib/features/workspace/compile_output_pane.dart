@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:myleaf_core/myleaf_core.dart';
 
 import '../pdf_reader/pdf_preview_pane.dart';
+import 'tex_file_service.dart';
 import 'workspace_controller.dart';
 import 'workspace_top_bar.dart';
 
@@ -33,10 +35,13 @@ class CompileOutputPane extends StatelessWidget {
         pdfBytes: tab.pdfBytes,
         documentName: tab.title,
         timingLabel: timingLabel,
+        hasPreflightNote:
+            tab.lastBuildLog?.contains('[myleaf preflight]') ?? false,
         onRecompile: onCompile,
         onShowBuildLog: tab.lastBuildLog != null
             ? () => showBuildLogDialog(context, tab.lastBuildLog!)
             : null,
+        onExportPdf: () => _exportPdf(context, tab),
         onInspectPassage: onInspectPassage,
       );
     }
@@ -72,10 +77,9 @@ class CompileOutputPane extends StatelessWidget {
                       color: scheme.errorContainer.withValues(alpha: 0.45),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Text(
+                    child: SelectableText(
                       tab.compileError!,
                       maxLines: 8,
-                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontFamily: 'Menlo',
                         fontSize: 11,
@@ -86,6 +90,19 @@ class CompileOutputPane extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
+                      TextButton.icon(
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: tab.compileError!));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Error copied to clipboard'),
+                              duration: Duration(seconds: 2),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.copy, size: 15),
+                        label: const Text('Copy'),
+                      ),
                       if (tab.lastBuildLog != null)
                         TextButton.icon(
                           onPressed: () => showBuildLogDialog(context, tab.lastBuildLog!),
@@ -127,5 +144,27 @@ class CompileOutputPane extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _exportPdf(BuildContext context, EditorTabState tab) async {
+    try {
+      final saved = await TexFileService.exportPdf(
+        suggestedName: tab.title,
+        pdfPath: tab.pdfPath,
+        pdfBytes: tab.pdfBytes,
+      );
+      if (saved == null || !context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Exported ${saved.name}'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to export PDF: $e')),
+      );
+    }
   }
 }

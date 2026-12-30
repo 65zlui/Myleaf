@@ -118,6 +118,58 @@ class LaTeXHighlightingController extends TextEditingController {
     this.syntaxTheme = LaTeXSyntaxTheme.light,
   });
 
+  /// Toggles `% ` line comments on the current line or selected line range.
+  void toggleLineComments() {
+    final source = text;
+    if (!selection.isValid) return;
+
+    final selStart = selection.start.clamp(0, source.length);
+    final selEnd = selection.end.clamp(0, source.length);
+
+    final blockStart =
+        selStart == 0 ? 0 : source.lastIndexOf('\n', selStart - 1) + 1;
+    var effectiveEnd = selEnd;
+    if (effectiveEnd > blockStart && source[effectiveEnd - 1] == '\n') {
+      effectiveEnd -= 1;
+    }
+    final nextNewline = source.indexOf('\n', effectiveEnd);
+    final blockEnd = nextNewline < 0 ? source.length : nextNewline;
+
+    final block = source.substring(blockStart, blockEnd);
+    final lines = block.split('\n');
+    final nonEmpty = lines.where((l) => l.trim().isNotEmpty);
+    final shouldUncomment = nonEmpty.isNotEmpty &&
+        nonEmpty.every((l) => l.trimLeft().startsWith('%'));
+
+    final updatedLines = lines.map((line) {
+      if (line.trim().isEmpty) return line;
+      if (shouldUncomment) {
+        final leadingLen = line.length - line.trimLeft().length;
+        final leading = line.substring(0, leadingLen);
+        final rest = line.substring(leadingLen);
+        if (rest.startsWith('% ')) {
+          return '$leading${rest.substring(2)}';
+        }
+        if (rest.startsWith('%')) {
+          return '$leading${rest.substring(1)}';
+        }
+        return line;
+      }
+      return '% $line';
+    }).join('\n');
+
+    final newText =
+        source.substring(0, blockStart) + updatedLines + source.substring(blockEnd);
+    _invalidateCache();
+    value = TextEditingValue(
+      text: newText,
+      selection: TextSelection(
+        baseOffset: blockStart,
+        extentOffset: blockStart + updatedLines.length,
+      ),
+    );
+  }
+
   void _invalidateCache() {
     _cachedSpan = null;
   }
@@ -198,25 +250,32 @@ class LaTeXHighlightingController extends TextEditingController {
     final result = LaTeXTokenizer.tokenize(source);
     final matches = findMatches();
 
+    final tokens = result.tokens
+        .where((t) => t.range.start >= 0 && t.range.end <= source.length && t.range.end > t.range.start)
+        .toList()
+      ..sort((a, b) => a.range.start.compareTo(b.range.start));
+    final mathRanges = result.mathContentRanges
+        .where((r) => r.start >= 0 && r.end <= source.length && r.end > r.start)
+        .toList()
+      ..sort((a, b) => a.start.compareTo(b.start));
+    final commentRanges = result.commentRanges
+        .where((r) => r.start >= 0 && r.end <= source.length && r.end > r.start)
+        .toList()
+      ..sort((a, b) => a.start.compareTo(b.start));
+
     // Build per-code-unit style overrides via sorted change points.
     final boundaries = <int>{0, source.length};
-    for (final token in result.tokens) {
-      if (token.range.start >= 0 && token.range.end <= source.length) {
-        boundaries.add(token.range.start);
-        boundaries.add(token.range.end);
-      }
+    for (final token in tokens) {
+      boundaries.add(token.range.start);
+      boundaries.add(token.range.end);
     }
-    for (final range in result.mathContentRanges) {
-      if (range.start >= 0 && range.end <= source.length) {
-        boundaries.add(range.start);
-        boundaries.add(range.end);
-      }
+    for (final range in mathRanges) {
+      boundaries.add(range.start);
+      boundaries.add(range.end);
     }
-    for (final range in result.commentRanges) {
-      if (range.start >= 0 && range.end <= source.length) {
-        boundaries.add(range.start);
-        boundaries.add(range.end);
-      }
+    for (final range in commentRanges) {
+      boundaries.add(range.start);
+      boundaries.add(range.end);
     }
     for (final m in matches) {
       boundaries.add(m.start);
@@ -226,51 +285,68 @@ class LaTeXHighlightingController extends TextEditingController {
     final sorted = boundaries.toList()..sort();
     final spans = <InlineSpan>[];
 
-    // Layer lookup pointers (each list is relatively small for typical documents).
+    // Linear two-pointer sweep across sorted intervals (O(N log N) total).
+    var tIdx = 0;
+    var mIdx = 0;
+    var cIdx = 0;
+    var sIdx = 0;
+
     for (var i = 0; i < sorted.length - 1; i++) {
       final start = sorted[i];
       final end = sorted[i + 1];
       if (end <= start) continue;
+
+      while (tIdx < tokens.length && tokens[tIdx].range.end <= start) {
+        tIdx++;
+      }
+      while (mIdx < mathRanges.length && mathRanges[mIdx].end <= start) {
+        mIdx++;
+      }
+      while (cIdx < commentRanges.length && commentRanges[cIdx].end <= start) {
+        cIdx++;
+      }
+      while (sIdx < matches.length && matches[sIdx].end <= start) {
+        sIdx++;
+      }
 
       Color color = syntaxTheme.text;
       FontWeight weight = baseStyle.fontWeight ?? FontWeight.normal;
       Color? bgColor;
 
       // 1. Ordinary token
-      for (final token in result.tokens) {
+      if (tIdx < tokens.length) {
+        final token = tokens[tIdx];
         if (token.range.start <= start && token.range.end >= end) {
           color = syntaxTheme.colorFor(token.type);
           if (token.bold) weight = FontWeight.w600;
-          break;
         }
       }
 
       // 2. Math content overrides ordinary tokens
-      for (final math in result.mathContentRanges) {
+      if (mIdx < mathRanges.length) {
+        final math = mathRanges[mIdx];
         if (math.start <= start && math.end >= end) {
           color = syntaxTheme.mathContent;
           weight = FontWeight.normal;
-          break;
         }
       }
 
       // 3. Comments always win
-      for (final comment in result.commentRanges) {
+      if (cIdx < commentRanges.length) {
+        final comment = commentRanges[cIdx];
         if (comment.start <= start && comment.end >= end) {
           color = syntaxTheme.comment;
           weight = FontWeight.normal;
-          break;
         }
       }
 
       // 4. Search match highlight overlay
-      for (var mIdx = 0; mIdx < matches.length; mIdx++) {
-        final m = matches[mIdx];
+      if (sIdx < matches.length) {
+        final m = matches[sIdx];
         if (m.start <= start && m.end >= end) {
-          bgColor = mIdx == activeMatchIndex
+          bgColor = sIdx == activeMatchIndex
               ? const Color(0xFFFFB300).withValues(alpha: 0.55)
               : syntaxTheme.searchHighlight;
-          break;
         }
       }
 

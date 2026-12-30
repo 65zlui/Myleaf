@@ -13,8 +13,10 @@ class PdfPreviewPane extends StatefulWidget {
   final List<int>? pdfBytes;
   final String documentName;
   final String? timingLabel;
+  final bool hasPreflightNote;
   final VoidCallback? onRecompile;
   final VoidCallback? onShowBuildLog;
+  final VoidCallback? onExportPdf;
   final VoidCallback? onCloseReader;
   final ValueChanged<HoverContext>? onInspectPassage;
 
@@ -24,8 +26,10 @@ class PdfPreviewPane extends StatefulWidget {
     this.pdfBytes,
     this.documentName = 'document.pdf',
     this.timingLabel,
+    this.hasPreflightNote = false,
     this.onRecompile,
     this.onShowBuildLog,
+    this.onExportPdf,
     this.onCloseReader,
     this.onInspectPassage,
   });
@@ -268,6 +272,16 @@ class _PdfPreviewPaneState extends State<PdfPreviewPane> {
               ),
             ),
           ],
+          if (widget.hasPreflightNote && widget.onShowBuildLog != null) ...[
+            const SizedBox(width: 6),
+            ActionChip(
+              visualDensity: VisualDensity.compact,
+              avatar: Icon(Icons.auto_fix_high, size: 13, color: scheme.primary),
+              label: const Text('Auto-fixed', style: TextStyle(fontSize: 10.5)),
+              tooltip: 'Compatibility rewrite applied. Click to view build log.',
+              onPressed: widget.onShowBuildLog,
+            ),
+          ],
           const Spacer(),
           IconButton(
             icon: const Icon(Icons.zoom_out, size: 17),
@@ -294,6 +308,13 @@ class _PdfPreviewPaneState extends State<PdfPreviewPane> {
               tooltip: 'Build Log',
               visualDensity: VisualDensity.compact,
               onPressed: widget.onShowBuildLog,
+            ),
+          if (widget.onExportPdf != null)
+            IconButton(
+              icon: const Icon(Icons.file_download_outlined, size: 17),
+              tooltip: 'Export PDF',
+              visualDensity: VisualDensity.compact,
+              onPressed: widget.onExportPdf,
             ),
           if (widget.onRecompile != null)
             IconButton(

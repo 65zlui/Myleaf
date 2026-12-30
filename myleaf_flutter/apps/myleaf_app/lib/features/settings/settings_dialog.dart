@@ -5,7 +5,9 @@ import '../assistant/assistant_controller.dart';
 import '../workspace/project_history_controller.dart';
 import '../workspace/workspace_controller.dart';
 import 'app_settings_controller.dart';
+import 'performance_panel.dart';
 import 'system_info_service.dart';
+import 'update_checker_service.dart';
 
 /// 4-tab Settings dialog mirroring native macOS `SettingsView`:
 /// General / Tools / Performance / Assistant.
@@ -46,6 +48,9 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog>
   ToolStatusInfo? _piInfo;
   CacheUsageInfo? _cacheInfo;
   bool _loadingTools = true;
+  bool _checkingUpdates = false;
+  LatestReleaseInfo? _latestRelease;
+  String? _updateError;
 
   @override
   void initState() {
@@ -112,6 +117,30 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog>
     _apiKeyController.dispose();
     _piPathController.dispose();
     super.dispose();
+  }
+
+  Future<void> _checkForUpdates() async {
+    setState(() {
+      _checkingUpdates = true;
+      _updateError = null;
+    });
+    try {
+      final info = await UpdateCheckerService.fetchLatestRelease();
+      if (!mounted) return;
+      setState(() {
+        _latestRelease = info;
+        _checkingUpdates = false;
+        if (info == null) {
+          _updateError = 'Could not fetch latest release info.';
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _checkingUpdates = false;
+        _updateError = 'Update check failed: $e';
+      });
+    }
   }
 
   Future<void> _saveAssistantSettings() async {
@@ -251,6 +280,54 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog>
           ),
         ),
         const SizedBox(height: 20),
+        _SectionHeader(icon: Icons.system_update_outlined, title: 'Updates'),
+        _SettingsCard(
+          scheme: scheme,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _checkingUpdates
+                          ? 'Checking GitHub Releases…'
+                          : _latestRelease != null
+                              ? 'Latest release: ${_latestRelease!.tag}'
+                              : _updateError ?? 'Check GitHub for the latest release.',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: _updateError != null ? scheme.error : null,
+                          ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton(
+                    onPressed: _checkingUpdates ? null : _checkForUpdates,
+                    child: _checkingUpdates
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Check for Updates'),
+                  ),
+                ],
+              ),
+              if (_latestRelease != null && _latestRelease!.notes.trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _latestRelease!.notes.trim(),
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
         _SectionHeader(icon: Icons.inventory_2_outlined, title: 'Installation'),
         _SettingsCard(
           scheme: scheme,
@@ -355,90 +432,9 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog>
   }
 
   Widget _buildPerformanceTab(ColorScheme scheme) {
-    final workspace = ref.watch(workspaceProvider);
-    final active = workspace.activeTab;
-    final timings = active.lastTimings;
-    final rss = _cacheInfo?.currentRssBytes;
-
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        const _SectionHeader(icon: Icons.memory_outlined, title: 'Memory & Session'),
-        _SettingsCard(
-          scheme: scheme,
-          child: Column(
-            children: [
-              _InfoRow(
-                label: 'Process RSS memory',
-                value: rss != null ? SystemInfoService.formatBytes(rss) : 'N/A (Web)',
-              ),
-              const SizedBox(height: 6),
-              _InfoRow(label: 'Open tabs', value: '${workspace.tabs.length}'),
-              const SizedBox(height: 6),
-              _InfoRow(label: 'Closed tabs stack', value: '${workspace.closedTabs.length}'),
-              const SizedBox(height: 6),
-              _InfoRow(
-                label: 'Incremental build cache',
-                value: SystemInfoService.formatBytes(
-                  _cacheInfo?.buildCacheBytes ?? 0,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
-        const _SectionHeader(icon: Icons.timer_outlined, title: 'Last Compilation'),
-        _SettingsCard(
-          scheme: scheme,
-          child: timings == null
-              ? Text(
-                  'Compile the active tab to inspect timing breakdown.',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                )
-              : Column(
-                  children: [
-                    _InfoRow(label: 'Active tab', value: active.title),
-                    const SizedBox(height: 6),
-                    _InfoRow(
-                      label: 'Engine run',
-                      value: '${timings.engine.inMilliseconds} ms',
-                    ),
-                    const SizedBox(height: 6),
-                    _InfoRow(
-                      label: 'Total duration',
-                      value: '${timings.total.inMilliseconds} ms',
-                      bold: true,
-                    ),
-                  ],
-                ),
-        ),
-        const SizedBox(height: 12),
-        Align(
-          alignment: Alignment.centerRight,
-          child: Wrap(
-            spacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: () {
-                  PaintingBinding.instance.imageCache
-                    ..clear()
-                    ..clearLiveImages();
-                  _refreshSystemInfo();
-                },
-                icon: const Icon(Icons.cleaning_services_outlined, size: 15),
-                label: const Text('Clear Image Cache'),
-              ),
-              TextButton.icon(
-                onPressed: _refreshSystemInfo,
-                icon: const Icon(Icons.refresh, size: 16),
-                label: const Text('Refresh Metrics'),
-              ),
-            ],
-          ),
-        ),
-      ],
+    return PerformancePanel(
+      buildCacheBytes: _cacheInfo?.buildCacheBytes ?? 0,
+      onRefreshCache: _refreshSystemInfo,
     );
   }
 

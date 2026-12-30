@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'document_outline.dart';
 import 'latex_highlighting_controller.dart';
 
 const String kEditorPocSampleTex = r'''\documentclass{ctexart}
@@ -67,13 +68,16 @@ class _LaTeXEditorPaneState extends State<LaTeXEditorPane> {
 
   double _fontSize = 13.5;
   bool _showFindBar = false;
+  bool _showOutline = false;
   bool _caseSensitive = false;
   int _activeMatch = 0;
   List<TextRange> _matches = const [];
+  List<OutlineItem> _outline = const [];
   String _savedText = '';
   int _cursorLine = 1;
   int _cursorCol = 1;
   int _lineCount = 1;
+  int _wordCount = 0;
 
   LaTeXSyntaxTheme get _syntaxTheme =>
       widget.isDark ? LaTeXSyntaxTheme.dark : LaTeXSyntaxTheme.light;
@@ -141,12 +145,43 @@ class _LaTeXEditorPaneState extends State<LaTeXEditorPane> {
     if (_showFindBar && _findController.text.isNotEmpty) {
       _refreshSearch(keepIndex: true);
     }
+    if (_showOutline) {
+      setState(() => _outline = parseLatexOutline(_controller.text));
+    }
     widget.onChanged?.call(_controller.text);
+  }
+
+  void _toggleOutline() {
+    setState(() {
+      _showOutline = !_showOutline;
+      if (_showOutline) {
+        _outline = parseLatexOutline(_controller.text);
+      }
+    });
+  }
+
+  void _jumpToOutlineItem(OutlineItem item) {
+    final safeOffset = item.offset.clamp(0, _controller.text.length);
+    _controller.selection = TextSelection.collapsed(offset: safeOffset);
+    _editorFocusNode.requestFocus();
+    if (_editorScroll.hasClients) {
+      final lineHeight = _fontSize * 1.55;
+      final target = ((item.lineNumber - 1) * lineHeight - 24).clamp(
+        _editorScroll.position.minScrollExtent,
+        _editorScroll.position.maxScrollExtent,
+      );
+      _editorScroll.animateTo(
+        target,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   void _updateCursorMetrics() {
     final text = _controller.text;
     final lines = '\n'.allMatches(text).length + 1;
+    final words = countLatexWords(text);
     final offset = _controller.selection.isValid
         ? _controller.selection.baseOffset.clamp(0, text.length)
         : 0;
@@ -155,11 +190,15 @@ class _LaTeXEditorPaneState extends State<LaTeXEditorPane> {
     final line = '\n'.allMatches(before).length + 1;
     final col = lastNewline < 0 ? offset + 1 : offset - lastNewline;
 
-    if (line != _cursorLine || col != _cursorCol || lines != _lineCount) {
+    if (line != _cursorLine ||
+        col != _cursorCol ||
+        lines != _lineCount ||
+        words != _wordCount) {
       setState(() {
         _cursorLine = line;
         _cursorCol = col;
         _lineCount = lines;
+        _wordCount = words;
       });
     }
   }
@@ -233,6 +272,10 @@ class _LaTeXEditorPaneState extends State<LaTeXEditorPane> {
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _toggleFindBar,
         const SingleActivator(LogicalKeyboardKey.keyF, control: true): _toggleFindBar,
+        const SingleActivator(LogicalKeyboardKey.slash, meta: true):
+            _controller.toggleLineComments,
+        const SingleActivator(LogicalKeyboardKey.slash, control: true):
+            _controller.toggleLineComments,
         const SingleActivator(LogicalKeyboardKey.escape): () {
           if (_showFindBar) _toggleFindBar();
         },
@@ -247,6 +290,10 @@ class _LaTeXEditorPaneState extends State<LaTeXEditorPane> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (_showOutline) ...[
+                    _buildOutlinePanel(theme),
+                    Container(width: 1, color: theme.border),
+                  ],
                   _buildGutter(theme, monoStyle, lineHeight),
                   Container(width: 1, color: theme.border),
                   Expanded(
@@ -332,6 +379,12 @@ class _LaTeXEditorPaneState extends State<LaTeXEditorPane> {
           const SizedBox(width: 4),
           Container(width: 1, height: 16, color: theme.border),
           const SizedBox(width: 4),
+          _IconAction(
+            icon: Icons.toc,
+            tooltip: 'Document Outline',
+            color: _showOutline ? theme.command : theme.gutterText,
+            onPressed: _toggleOutline,
+          ),
           _IconAction(
             icon: Icons.search,
             tooltip: 'Find (⌘F / Ctrl+F)',
@@ -430,6 +483,66 @@ class _LaTeXEditorPaneState extends State<LaTeXEditorPane> {
     );
   }
 
+  Widget _buildOutlinePanel(LaTeXSyntaxTheme theme) {
+    return Container(
+      width: 190,
+      color: theme.gutterBackground,
+      child: _outline.isEmpty
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  'No sections found.\nUse \\section{...}',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 11.5, color: theme.gutterText),
+                ),
+              ),
+            )
+          : ListView.builder(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              itemCount: _outline.length,
+              itemBuilder: (context, index) {
+                final item = _outline[index];
+                final indent = 10.0 + (item.level * 12.0);
+                return InkWell(
+                  onTap: () => _jumpToOutlineItem(item),
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(indent, 5, 8, 5),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: item.level <= 1 ? 12 : 11.5,
+                              fontWeight: item.level <= 1
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                              color: item.level <= 1
+                                  ? theme.text
+                                  : theme.gutterText,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${item.lineNumber}',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: theme.gutterText.withValues(alpha: 0.75),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+
   Widget _buildGutter(LaTeXSyntaxTheme theme, TextStyle monoStyle, double lineHeight) {
     final digits = _lineCount.toString().length;
     final gutterWidth = (digits * 9.0 + 22.0).clamp(40.0, 72.0);
@@ -440,25 +553,16 @@ class _LaTeXEditorPaneState extends State<LaTeXEditorPane> {
         controller: _gutterScroll,
         physics: const NeverScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: List.generate(_lineCount, (index) {
-            final isCurrent = (index + 1) == _cursorLine;
-            return SizedBox(
-              height: lineHeight,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  '${index + 1}',
-                  style: monoStyle.copyWith(
-                    fontSize: _fontSize - 1,
-                    color: isCurrent ? theme.text : theme.gutterText,
-                    fontWeight: isCurrent ? FontWeight.w600 : FontWeight.normal,
-                  ),
-                ),
-              ),
-            );
-          }),
+        child: CustomPaint(
+          size: Size(gutterWidth - 16, _lineCount * lineHeight),
+          painter: _LineNumberGutterPainter(
+            lineCount: _lineCount,
+            currentLine: _cursorLine,
+            lineHeight: lineHeight,
+            baseStyle: monoStyle.copyWith(fontSize: _fontSize - 1),
+            activeColor: theme.text,
+            inactiveColor: theme.gutterText,
+          ),
         ),
       ),
     );
@@ -481,7 +585,7 @@ class _LaTeXEditorPaneState extends State<LaTeXEditorPane> {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              '$_lineCount lines · ${_controller.text.length} chars',
+              '$_lineCount lines · $_wordCount words',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 11, color: theme.gutterText),
@@ -495,6 +599,56 @@ class _LaTeXEditorPaneState extends State<LaTeXEditorPane> {
         ],
       ),
     );
+  }
+}
+
+class _LineNumberGutterPainter extends CustomPainter {
+  final int lineCount;
+  final int currentLine;
+  final double lineHeight;
+  final TextStyle baseStyle;
+  final Color activeColor;
+  final Color inactiveColor;
+
+  _LineNumberGutterPainter({
+    required this.lineCount,
+    required this.currentLine,
+    required this.lineHeight,
+    required this.baseStyle,
+    required this.activeColor,
+    required this.inactiveColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final painter = TextPainter(
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.right,
+    );
+    for (var i = 0; i < lineCount; i++) {
+      final lineNumber = i + 1;
+      final isCurrent = lineNumber == currentLine;
+      painter.text = TextSpan(
+        text: '$lineNumber',
+        style: baseStyle.copyWith(
+          color: isCurrent ? activeColor : inactiveColor,
+          fontWeight: isCurrent ? FontWeight.w600 : FontWeight.normal,
+        ),
+      );
+      painter.layout(minWidth: size.width, maxWidth: size.width);
+      final dy = i * lineHeight + (lineHeight - painter.height) / 2;
+      painter.paint(canvas, Offset(0, dy));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _LineNumberGutterPainter oldDelegate) {
+    return oldDelegate.lineCount != lineCount ||
+        oldDelegate.currentLine != currentLine ||
+        oldDelegate.lineHeight != lineHeight ||
+        oldDelegate.activeColor != activeColor ||
+        oldDelegate.inactiveColor != inactiveColor ||
+        oldDelegate.baseStyle != baseStyle;
   }
 }
 

@@ -168,4 +168,39 @@ class TexFileService {
     final name = path != null ? fileNameFromPathOrUri(path) : fileName;
     return SavedTexFile(name: name, path: path);
   }
+
+  /// Exports a compiled PDF from either in-memory bytes (Web/remote) or a
+  /// local file path (desktop) via the platform save dialog.
+  static Future<SavedTexFile?> exportPdf({
+    required String suggestedName,
+    String? pdfPath,
+    List<int>? pdfBytes,
+  }) async {
+    Uint8List? bytes;
+    if (pdfBytes != null && pdfBytes.isNotEmpty) {
+      bytes = Uint8List.fromList(pdfBytes);
+    } else if (pdfPath != null && pdfPath.isNotEmpty) {
+      bytes = await readDirectFile(pdfPath);
+    }
+    if (bytes == null || bytes.isEmpty) {
+      throw StateError('No compiled PDF data available to export.');
+    }
+
+    final base = suggestedName.toLowerCase().endsWith('.tex')
+        ? suggestedName.substring(0, suggestedName.length - 4)
+        : suggestedName;
+    final fileName = base.toLowerCase().endsWith('.pdf') ? base : '$base.pdf';
+
+    final uri = await FilePicker.saveFile(
+      dialogTitle: 'Export PDF',
+      fileName: fileName,
+      mimeType: 'application/pdf',
+      bytes: bytes,
+    );
+    if (uri == null) return null;
+
+    final path = uri.scheme == 'file' ? uri.toFilePath() : null;
+    final name = path != null ? fileNameFromPathOrUri(path) : fileName;
+    return SavedTexFile(name: name, path: path);
+  }
 }
