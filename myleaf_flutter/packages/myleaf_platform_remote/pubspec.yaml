@@ -1,0 +1,12 @@
+name: myleaf_platform_remote
+description: Remote HTTP implementations of myleaf_core contracts shared by Chromebook (Web/PWA) and future iOS/Android clients.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  http: ^1.2.2
+  myleaf_core:
+    path: ../myleaf_core

@@ -1,0 +1,12 @@
+name: myleaf_platform_desktop
+description: Desktop (macOS / Windows / Linux) implementations of myleaf_core contracts using local Tectonic, Pandoc, and filesystem paths.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  myleaf_core:
+    path: ../myleaf_core
+  path: ^1.9.0
