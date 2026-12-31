@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:myleaf_app/features/assistant/assistant_controller.dart';
 import 'package:myleaf_app/features/editor/document_outline.dart';
 import 'package:myleaf_app/features/editor/latex_highlighting_controller.dart';
+import 'package:myleaf_app/features/packages/package_catalog.dart';
 import 'package:myleaf_app/features/settings/app_settings_controller.dart';
 import 'package:myleaf_app/features/settings/performance_monitor_controller.dart';
 import 'package:myleaf_app/features/storage/platform_stores.dart';
@@ -77,6 +78,7 @@ class _StubCompiler implements LaTeXCompiler {
     required String source,
     String? documentPath,
     TextFileEncoding encoding = TextFileEncoding.utf8,
+    String? bundleUrl,
   }) async {
     return const CompilationResult.success(
       pdfPath: '/tmp/stub.pdf',
@@ -542,6 +544,49 @@ Hello myleaf! 测试文本 2026。
     );
     expect(leak.status, MemoryJitterStatus.suspectedLeak);
     expect(leak.driftBytesPerMinute, greaterThan(6 * 1048576));
+  });
+
+  test('parseUsedPackages and insertUsePackageDirective handle comments and duplicates', () {
+    const tex = r'''
+\documentclass{article}
+% \usepackage{ignoredpkg}
+\usepackage[utf8]{inputenc, fontenc}
+\usepackage{amsmath, amssymb}
+\begin{document}
+Hi
+\end{document}
+''';
+    final used = parseUsedPackages(tex);
+    expect(used, containsAll(['inputenc', 'fontenc', 'amsmath', 'amssymb']));
+    expect(used, isNot(contains('ignoredpkg')));
+
+    // Duplicate skipped.
+    expect(insertUsePackageDirective(tex, 'amsmath'), isNull);
+
+    // New package inserted before \begin{document}.
+    final updated = insertUsePackageDirective(tex, 'booktabs');
+    expect(updated, contains('\\usepackage{booktabs}\n\\begin{document}'));
+  });
+
+  test('AppSettingsController persists tectonicBundleUrl', () async {
+    final kv = _FakeKeyValueStore();
+    final first = ProviderContainer(
+      overrides: [keyValueStoreProvider.overrideWithValue(kv)],
+    );
+    await first
+        .read(appSettingsProvider.notifier)
+        .setTectonicBundleUrl('https://mirror.example/bundle.tar');
+    first.dispose();
+
+    final second = ProviderContainer(
+      overrides: [keyValueStoreProvider.overrideWithValue(kv)],
+    );
+    addTearDown(second.dispose);
+    await second.read(appSettingsProvider.notifier).loadIfNeeded();
+    expect(
+      second.read(appSettingsProvider).tectonicBundleUrl,
+      'https://mirror.example/bundle.tar',
+    );
   });
 }
 

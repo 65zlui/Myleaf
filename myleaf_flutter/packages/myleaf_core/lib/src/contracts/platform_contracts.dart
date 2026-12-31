@@ -10,6 +10,7 @@ abstract interface class LaTeXCompiler {
     required String source,
     String? documentPath,
     TextFileEncoding encoding = TextFileEncoding.utf8,
+    String? bundleUrl,
   });
 }
 

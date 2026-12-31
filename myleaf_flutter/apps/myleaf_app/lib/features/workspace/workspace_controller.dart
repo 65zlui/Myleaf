@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:myleaf_core/myleaf_core.dart';
 
 import '../editor/latex_editor_pane.dart';
+import '../packages/package_catalog.dart';
+import '../settings/app_settings_controller.dart';
 import 'compiler_provider.dart';
 import 'project_history_controller.dart';
 import 'tex_file_service.dart';
@@ -265,6 +267,25 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     );
   }
 
+  /// Inserts `\usepackage{<packageName>}` into the active tab's preamble if
+  /// not already present. Returns `true` if inserted.
+  bool insertPackage(String packageName) {
+    final active = state.activeTab;
+    final nextSource = insertUsePackageDirective(
+      active.document.sourceText,
+      packageName,
+    );
+    if (nextSource == null) return false;
+    _patchTab(
+      active.id,
+      (t) => t.copyWith(
+        document: t.document.copyWith(sourceText: nextSource),
+        documentVersion: t.documentVersion + 1,
+      ),
+    );
+    return true;
+  }
+
   void closeTab(String id) {
     final index = state.tabs.indexWhere((t) => t.id == id);
     if (index < 0) return;
@@ -324,10 +345,12 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     );
 
     final compiler = ref.read(latexCompilerProvider);
+    final bundleUrl = ref.read(appSettingsProvider).tectonicBundleUrl;
     final result = await compiler.compile(
       source: target.document.sourceText,
       documentPath: target.document.filePath,
       encoding: target.document.encoding,
+      bundleUrl: bundleUrl.isEmpty ? null : bundleUrl,
     );
 
     if (!state.tabs.any((t) => t.id == target.id)) return;

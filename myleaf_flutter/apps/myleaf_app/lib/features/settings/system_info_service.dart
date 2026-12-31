@@ -67,6 +67,8 @@ class SystemInfoService {
 
   static Future<CacheUsageInfo> inspectCacheUsage() => inspectCacheUsageImpl();
 
+  static Future<int> clearBuildCache() => clearBuildCacheImpl();
+
   static String platformLabel() => platformLabelImpl();
 
   static String formatBytes(int bytes) {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../assistant/assistant_controller.dart';
+import '../packages/package_manager_dialog.dart';
 import '../workspace/project_history_controller.dart';
 import '../workspace/workspace_controller.dart';
 import 'app_settings_controller.dart';
@@ -41,6 +42,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog>
   late final TextEditingController _modelController;
   late final TextEditingController _apiKeyController;
   late final TextEditingController _piPathController;
+  late final TextEditingController _bundleUrlController;
   bool _obscureKey = true;
 
   ToolStatusInfo? _tectonicInfo;
@@ -62,10 +64,12 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog>
     );
 
     final assistant = ref.read(assistantProvider);
+    final appSettings = ref.read(appSettingsProvider);
     _baseUrlController = TextEditingController(text: assistant.baseUrl);
     _modelController = TextEditingController(text: assistant.model);
     _apiKeyController = TextEditingController(text: assistant.apiKey);
     _piPathController = TextEditingController(text: assistant.piPath);
+    _bundleUrlController = TextEditingController(text: appSettings.tectonicBundleUrl);
 
     Future<void>.microtask(_loadInitialData);
   }
@@ -75,6 +79,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog>
     await ref.read(assistantProvider.notifier).loadSettingsIfNeeded();
     if (!mounted) return;
     final assistant = ref.read(assistantProvider);
+    final appSettings = ref.read(appSettingsProvider);
+    if (_bundleUrlController.text != appSettings.tectonicBundleUrl) {
+      _bundleUrlController.text = appSettings.tectonicBundleUrl;
+    }
     if (_apiKeyController.text != assistant.apiKey) {
       _apiKeyController.text = assistant.apiKey;
     }
@@ -116,6 +124,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog>
     _modelController.dispose();
     _apiKeyController.dispose();
     _piPathController.dispose();
+    _bundleUrlController.dispose();
     super.dispose();
   }
 
@@ -389,6 +398,75 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog>
             info: _pandocInfo,
           ),
           const SizedBox(height: 20),
+          const _SectionHeader(
+            icon: Icons.cloud_sync_outlined,
+            title: 'Bundle Source (Tectonic -b)',
+          ),
+          _SettingsCard(
+            scheme: scheme,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: _bundleUrlController,
+                  decoration: const InputDecoration(
+                    labelText: 'Custom bundle URL or local path',
+                    hintText: 'Leave empty for official default',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Overrides Tectonic\'s default bundle repository for both compiling and Package Manager pre-warming.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Wrap(
+                    spacing: 8,
+                    children: [
+                      TextButton(
+                        onPressed: () async {
+                          _bundleUrlController.clear();
+                          await ref
+                              .read(appSettingsProvider.notifier)
+                              .setTectonicBundleUrl('');
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Reset to default Tectonic bundle source'),
+                              duration: Duration(seconds: 2),
+                            ),
+                          );
+                        },
+                        child: const Text('Use Default'),
+                      ),
+                      FilledButton.tonal(
+                        onPressed: () async {
+                          await ref
+                              .read(appSettingsProvider.notifier)
+                              .setTectonicBundleUrl(_bundleUrlController.text);
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Bundle source saved'),
+                              duration: Duration(seconds: 2),
+                            ),
+                          );
+                        },
+                        child: const Text('Save Source'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
           const _SectionHeader(icon: Icons.storage_outlined, title: 'Disk Usage'),
           _SettingsCard(
             scheme: scheme,
@@ -422,6 +500,37 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog>
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: scheme.onSurfaceVariant,
                       ),
+                ),
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Wrap(
+                    spacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final freed = await SystemInfoService.clearBuildCache();
+                          await _refreshSystemInfo();
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Cleared build cache (${SystemInfoService.formatBytes(freed)} freed)',
+                              ),
+                              duration: const Duration(seconds: 2),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.cleaning_services_outlined, size: 15),
+                        label: const Text('Clear Build Cache'),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: () => showPackageManagerDialog(context),
+                        icon: const Icon(Icons.extension_outlined, size: 16),
+                        label: const Text('Open Package Manager'),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

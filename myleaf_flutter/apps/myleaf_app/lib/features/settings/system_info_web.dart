@@ -17,4 +17,6 @@ Future<CacheUsageInfo> inspectCacheUsageImpl() async {
   );
 }
 
+Future<int> clearBuildCacheImpl() async => 0;
+
 String platformLabelImpl() => 'Web / PWA';

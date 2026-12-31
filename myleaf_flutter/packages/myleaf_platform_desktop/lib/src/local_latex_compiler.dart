@@ -22,6 +22,7 @@ class LocalLaTeXCompiler implements LaTeXCompiler {
   String? _lastCompileKey;
   String? _lastCompilePdfPath;
   String? _lastCompileLog;
+  Map<String, String>? _cachedFontFallbacks;
 
   /// Tracks per-document structural signature (refs/bib/toc/documentclass)
   /// so unchanged-structure warm rebuilds can safely use `--reruns 0`.
@@ -52,6 +53,7 @@ class LocalLaTeXCompiler implements LaTeXCompiler {
     required String source,
     String? documentPath,
     TextFileEncoding encoding = TextFileEncoding.utf8,
+    String? bundleUrl,
   }) async {
     final stopwatch = Stopwatch()..start();
     final exe = _findTectonicExecutable();
@@ -64,12 +66,17 @@ class LocalLaTeXCompiler implements LaTeXCompiler {
     }
 
     final isSavedDoc = documentPath != null && documentPath.isNotEmpty;
-    final preflight = LaTeXPreflight.prepareForTectonic(source);
+    final fontFallbacks = _resolveMissingFontFallbacks();
+    final preflight = LaTeXPreflight.prepareForTectonic(
+      source,
+      fontFallbacks: fontFallbacks,
+    );
     final effectiveSource = preflight.source;
     final preflightHeader = preflight.formatLogHeader();
 
+    final cleanBundle = bundleUrl?.trim() ?? '';
     final compileKey = '${isSavedDoc ? p.normalize(documentPath) : 'draft'}\u001F'
-        '${encoding.name}\u001F${_stableHash(effectiveSource)}';
+        '${encoding.name}\u001F$cleanBundle\u001F${_stableHash(effectiveSource)}';
 
     // Instant cache hit if the exact same source already produced a live PDF.
     if (_lastCompileKey == compileKey &&
@@ -117,6 +124,7 @@ class LocalLaTeXCompiler implements LaTeXCompiler {
       final logFile = File(p.join(workDir.path, 'build.log'));
       final baseArgs = [
         '--only-cached',
+        if (cleanBundle.isNotEmpty) ...['-b', cleanBundle],
         '--outdir',
         outDir.path,
         '--keep-logs',
@@ -321,6 +329,70 @@ class LocalLaTeXCompiler implements LaTeXCompiler {
       r'\\(documentclass|usepackage|label|ref|eqref|pageref|cite|citep|citet|bibliography|addbibresource|tableofcontents|listoffigures|listoftables|input|include)\b[^\n]*',
     ).allMatches(source);
     return _stableHash(matches.map((m) => m.group(0)).join('\n'));
+  }
+
+  Map<String, String> _resolveMissingFontFallbacks() {
+    if (_cachedFontFallbacks != null) return _cachedFontFallbacks!;
+
+    final candidates = Platform.isMacOS
+        ? LaTeXPreflight.defaultMacOSFontFallbacks
+        : (Platform.isWindows
+            ? LaTeXPreflight.defaultWindowsFontFallbacks
+            : const <String, String>{});
+    if (candidates.isEmpty) {
+      return _cachedFontFallbacks = const {};
+    }
+
+    // Collect installed font filenames (lowercased, stripped of spaces/hyphens)
+    // so we only remap fonts that are actually absent on this machine.
+    final installedTokens = <String>{};
+    final fontDirs = Platform.isMacOS
+        ? [
+            '/System/Library/Fonts',
+            '/System/Library/Fonts/Supplemental',
+            '/Library/Fonts',
+            p.join(Platform.environment['HOME'] ?? '', 'Library', 'Fonts'),
+          ]
+        : [
+            p.join(Platform.environment['WINDIR'] ?? r'C:\Windows', 'Fonts'),
+          ];
+
+    for (final dirPath in fontDirs) {
+      if (dirPath.isEmpty) continue;
+      final dir = Directory(dirPath);
+      if (!dir.existsSync()) continue;
+      try {
+        for (final entry in dir.listSync(followLinks: false)) {
+          final name = p
+              .basenameWithoutExtension(entry.path)
+              .toLowerCase()
+              .replaceAll(RegExp(r'[\s\-_]+'), '');
+          if (name.isNotEmpty) installedTokens.add(name);
+        }
+      } catch (_) {}
+    }
+
+    bool isLikelyInstalled(String family) {
+      final key = family.toLowerCase().replaceAll(RegExp(r'[\s\-_]+'), '');
+      for (final token in installedTokens) {
+        if (token == key ||
+            token == '${key}regular' ||
+            token == '${key}bold' ||
+            token == '${key}italic' ||
+            token == '${key}variable') {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    final active = <String, String>{};
+    for (final entry in candidates.entries) {
+      if (!isLikelyInstalled(entry.key)) {
+        active[entry.key] = entry.value;
+      }
+    }
+    return _cachedFontFallbacks = active;
   }
 
   String _stableHash(String input) {

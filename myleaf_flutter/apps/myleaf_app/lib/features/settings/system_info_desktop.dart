@@ -124,6 +124,42 @@ Future<int> _directorySize(String path) async {
   return total;
 }
 
+Future<int> clearBuildCacheImpl() async {
+  final home = Platform.environment['HOME'] ?? '';
+  final targets = <String>[];
+  if (Platform.isMacOS && home.isNotEmpty) {
+    targets.addAll([
+      '$home/Library/Caches/myleaf/builds',
+      '$home/Library/Caches/myleaf/pdfs',
+    ]);
+  } else if (Platform.isWindows) {
+    final localAppData = Platform.environment['LOCALAPPDATA'] ?? '';
+    if (localAppData.isNotEmpty) {
+      targets.addAll([
+        '$localAppData\\myleaf\\builds',
+        '$localAppData\\myleaf\\pdfs',
+      ]);
+    }
+  } else if (home.isNotEmpty) {
+    targets.addAll([
+      '$home/.cache/myleaf/builds',
+      '$home/.cache/myleaf/pdfs',
+    ]);
+  }
+
+  var freed = 0;
+  for (final path in targets) {
+    final dir = Directory(path);
+    if (!await dir.exists()) continue;
+    freed += await _directorySize(path);
+    try {
+      await dir.delete(recursive: true);
+      await dir.create(recursive: true);
+    } catch (_) {}
+  }
+  return freed;
+}
+
 String platformLabelImpl() {
   return '${Platform.operatingSystem} (${Platform.version.split(' ').first})';
 }

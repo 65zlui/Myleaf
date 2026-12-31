@@ -110,6 +110,47 @@ Line 3}
       final result = LaTeXPreflight.prepareForTectonic(source);
       expect(result.notes.single, contains('luacode'));
     });
+
+    test('strips LuaLaTeX-only onchar option from babelprovide', () {
+      const source = r'\babelprovide[import, onchar=ids fonts]{english}';
+      final result = LaTeXPreflight.prepareForTectonic(source);
+      expect(result.didRewrite, isTrue);
+      expect(result.source, r'\babelprovide[import]{english}');
+      expect(result.formatLogHeader(), contains('onchar='));
+    });
+
+    test('injects xeCJK when onchar is removed on a CJK document', () {
+      const source = r'''
+\documentclass{article}
+\babelprovide[import, onchar=ids fonts]{chinese}
+\begin{document}
+你好世界
+\end{document}
+''';
+      final result = LaTeXPreflight.prepareForTectonic(
+        source,
+        fontFallbacks: LaTeXPreflight.defaultMacOSFontFallbacks,
+      );
+      expect(result.source, contains(r'\usepackage{xeCJK}'));
+      expect(result.source, contains(r'\setCJKmainfont{PingFang SC}'));
+    });
+
+    test('maps missing Overleaf/Linux fonts via fontFallbacks outside comments', () {
+      const source = r'''
+% \babelfont{rm}{Noto Sans}
+\babelfont{rm}{Noto Sans}
+\babelfont[chinese]{rm}{Noto Serif CJK SC}
+''';
+      final result = LaTeXPreflight.prepareForTectonic(
+        source,
+        fontFallbacks: LaTeXPreflight.defaultMacOSFontFallbacks,
+      );
+      expect(result.didRewrite, isTrue);
+      expect(result.source, contains(r'% \babelfont{rm}{Noto Sans}'));
+      expect(result.source, contains(r'\babelfont{rm}{Helvetica Neue}'));
+      expect(result.source, contains(r'\babelfont[chinese]{rm}{Songti SC}'));
+      expect(result.formatLogHeader(), contains('Noto Sans'));
+    });
   });
 
   group('TemplatePackCrypto', () {

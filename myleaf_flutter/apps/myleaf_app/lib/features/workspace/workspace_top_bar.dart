@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../bibtex/bibtex_import_dialog.dart';
+import '../packages/package_manager_dialog.dart';
 import '../settings/settings_dialog.dart';
 import '../templates/template_picker_dialog.dart';
 import 'compiler_provider.dart';
@@ -193,6 +194,12 @@ class WorkspaceTopBar extends ConsumerWidget {
                 controller.insertCitations(entries);
               }
             },
+          ),
+          IconButton(
+            icon: const Icon(Icons.extension_outlined, size: 16),
+            tooltip: 'Package Manager',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => showPackageManagerDialog(context),
           ),
           if (workspace.closedTabs.isNotEmpty)
             IconButton(

@@ -31,10 +31,12 @@ class RemoteLaTeXCompiler implements LaTeXCompiler {
     required String source,
     String? documentPath,
     TextFileEncoding encoding = TextFileEncoding.utf8,
+    String? bundleUrl,
   }) async {
     final stopwatch = Stopwatch()..start();
     final preflight = LaTeXPreflight.prepareForTectonic(source);
     final preflightHeader = preflight.formatLogHeader();
+    final cleanBundle = bundleUrl?.trim() ?? '';
     try {
       final response = await _client.post(
         endpoint.resolve('/compile'),
@@ -42,6 +44,7 @@ class RemoteLaTeXCompiler implements LaTeXCompiler {
         body: jsonEncode({
           'source': preflight.source,
           'encoding': encoding.name,
+          if (cleanBundle.isNotEmpty) 'bundleUrl': cleanBundle,
         }),
       );
       if (response.statusCode == 200) {
